@@ -88,5 +88,5 @@ public abstract class Entity
         _flashTimer = Math.Max(_flashTimer, durationSeconds);
     }
 
-    private Color CurrentTint() => _flashTimer > 0f ? _flashColor : Color.White;
+    protected Color CurrentTint() => _flashTimer > 0f ? _flashColor : Color.White;
 }

@@ -20,6 +20,7 @@ public sealed class Player : Entity
     private const float RecoilImpulse = 90f;
     private const float GroundLevel = 620f;
     private const int MaxHealth = 5;
+    private const float RenderScale = 3f;
 
     private readonly IInputService _input;
     private readonly IBulletFactory _bulletFactory;
@@ -71,6 +72,56 @@ public sealed class Player : Entity
 
     public int Health => _health;
     public int MaxHitPoints => MaxHealth;
+
+    public override Rectangle BoundingBox
+    {
+        get
+        {
+            if (Animator != null && Animator.CurrentFrame != Rectangle.Empty)
+            {
+                return new Rectangle(
+                    (int)Position.X,
+                    (int)Position.Y,
+                    (int)(Animator.CurrentFrame.Width * RenderScale),
+                    (int)(Animator.CurrentFrame.Height * RenderScale));
+            }
+
+            return new Rectangle(
+                (int)Position.X,
+                (int)Position.Y,
+                (int)(Texture.Width * RenderScale),
+                (int)(Texture.Height * RenderScale));
+        }
+    }
+
+    public override void Draw(SpriteBatch spriteBatch)
+    {
+        if (Animator != null && Animator.CurrentFrame != Rectangle.Empty)
+        {
+            spriteBatch.Draw(
+                Texture,
+                Position,
+                Animator.CurrentFrame,
+                CurrentTint(),
+                0f,
+                Vector2.Zero,
+                RenderScale,
+                IsFacingRight ? SpriteEffects.None : SpriteEffects.FlipHorizontally,
+                0f);
+            return;
+        }
+
+        spriteBatch.Draw(
+            Texture,
+            Position,
+            null,
+            CurrentTint(),
+            0f,
+            Vector2.Zero,
+            RenderScale,
+            IsFacingRight ? SpriteEffects.None : SpriteEffects.FlipHorizontally,
+            0f);
+    }
 
     public override void Update(GameTime gameTime)
     {
@@ -197,7 +248,7 @@ public sealed class Player : Entity
 
         var renderWidth = (Animator != null && Animator.CurrentFrame != Rectangle.Empty) ? Animator.CurrentFrame.Width : Texture.Width;
         var renderHeight = (Animator != null && Animator.CurrentFrame != Rectangle.Empty) ? Animator.CurrentFrame.Height : Texture.Height;
-        var spawnPosition = Position + new Vector2(renderWidth * 0.85f, renderHeight * 0.35f);
+        var spawnPosition = Position + new Vector2(renderWidth * RenderScale * 0.85f, renderHeight * RenderScale * 0.35f);
         var bullet = _bulletFactory.CreatePlayerBullet(spawnPosition, direction);
         BulletFired?.Invoke(bullet);
 

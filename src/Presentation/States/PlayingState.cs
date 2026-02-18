@@ -250,7 +250,22 @@ public sealed class PlayingState : IGameState
     private void CreateRuntimeTextures()
     {
         // Fully procedural placeholder art (no MGCB pipeline, no external assets required).
-        _playerTexture = ProceduralSpriteBuilder.CreatePlayerSheet(_context.GraphicsDevice);
+        _playerTexture = null;
+        try
+        {
+            var spritesDir = FileContentLocator.TryResolveContentPath("Player/Sprites");
+            if (spritesDir != null && PlayerSpriteSheetBuilder.TryBuildFromFolder(_context.GraphicsDevice, spritesDir, out var playerTex))
+            {
+                _playerTexture = playerTex;
+            }
+        }
+        catch
+        {
+            _playerTexture?.Dispose();
+            _playerTexture = null;
+        }
+
+        _playerTexture ??= ProceduralSpriteBuilder.CreatePlayerSheet(_context.GraphicsDevice);
 
         // Keep enemies/powerups/bullets procedural for now.
         // Enemy sheet exists, but enemies currently treat their texture size as their sprite; keep simple sized textures.

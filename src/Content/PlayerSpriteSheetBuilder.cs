@@ -1,0 +1,172 @@
+using System;
+using System.IO;
+using Microsoft.Xna.Framework.Graphics;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
+using SixLabors.ImageSharp.Processing;
+
+namespace BlipBlopClone.Content;
+
+public static class PlayerSpriteSheetBuilder
+{
+    private const int FrameSize = 32;
+
+    // Expected by Player.cs: 6 columns x 4 rows of 32x32.
+    private const int SheetColumns = 6;
+    private const int SheetRows = 4;
+
+    public static bool TryBuildFromFolder(GraphicsDevice graphicsDevice, string spritesFolder, out Texture2D? texture)
+    {
+        texture = null;
+
+        if (graphicsDevice == null)
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(spritesFolder) || !Directory.Exists(spritesFolder))
+        {
+            return false;
+        }
+
+        try
+        {
+            var idlePath = PickFirstExisting(spritesFolder, "Idle.png");
+            var walkPath = PickFirstExisting(spritesFolder, "Walk.png", "Run.png");
+            var shootPath = PickFirstExisting(spritesFolder, "Shot_1.png", "Shot_2.png", "Attack_1.png", "Attack_2.png");
+            var deathPath = PickFirstExisting(spritesFolder, "Dead.png");
+
+            if (idlePath == null || walkPath == null || shootPath == null || deathPath == null)
+            {
+                return false;
+            }
+
+            using var idle = Image.Load<Rgba32>(idlePath);
+            using var walk = Image.Load<Rgba32>(walkPath);
+            using var shoot = Image.Load<Rgba32>(shootPath);
+            using var death = Image.Load<Rgba32>(deathPath);
+
+            using var sheet = new Image<Rgba32>(FrameSize * SheetColumns, FrameSize * SheetRows);
+            // New images default to 0 alpha; no explicit clear needed.
+
+            BlitRow(sheet, idle, rowIndex: 0, requiredFrames: 4);
+            BlitRow(sheet, walk, rowIndex: 1, requiredFrames: 6);
+            BlitRow(sheet, shoot, rowIndex: 2, requiredFrames: 4);
+            BlitRow(sheet, death, rowIndex: 3, requiredFrames: 6);
+
+            texture = ToTexture2D(graphicsDevice, sheet);
+            return texture != null;
+        }
+        catch
+        {
+            texture?.Dispose();
+            texture = null;
+            return false;
+        }
+    }
+
+    private static void BlitRow(Image<Rgba32> destSheet, Image<Rgba32> sourceStrip, int rowIndex, int requiredFrames)
+    {
+        var sourceFrameSize = DetectSourceFrameSize(sourceStrip, requiredFrames);
+        var cols = Math.Max(1, sourceStrip.Width / sourceFrameSize);
+        var rows = Math.Max(1, sourceStrip.Height / sourceFrameSize);
+        var frames = Math.Max(1, cols * rows);
+
+        for (var i = 0; i < requiredFrames; i++)
+        {
+            var sourceIndex = Math.Min(i, frames - 1);
+            var (sx, sy) = GetFrameOrigin(sourceIndex, cols, sourceFrameSize);
+
+            using var frame = sourceStrip.Clone(ctx => ctx.Crop(new SixLabors.ImageSharp.Rectangle(sx, sy, sourceFrameSize, sourceFrameSize)));
+
+            // Resize to the expected 32x32 frame size for Player.cs.
+            using var resized = frame.Clone(ctx => ctx.Resize(new ResizeOptions
+            {
+                Size = new SixLabors.ImageSharp.Size(FrameSize, FrameSize),
+                Sampler = KnownResamplers.NearestNeighbor,
+                Mode = ResizeMode.Stretch
+            }));
+
+            var dx = i * FrameSize;
+            var dy = rowIndex * FrameSize;
+            destSheet.Mutate(ctx => ctx.DrawImage(resized, new SixLabors.ImageSharp.Point(dx, dy), 1f));
+        }
+    }
+
+    private static (int x, int y) GetFrameOrigin(int index, int cols, int sourceFrameSize)
+    {
+        var row = index / cols;
+        var col = index % cols;
+        var x = col * sourceFrameSize;
+        var y = row * sourceFrameSize;
+        return (x, y);
+    }
+
+    private static int DetectSourceFrameSize(Image<Rgba32> sourceStrip, int requiredFrames)
+    {
+        // Common case: a horizontal strip where frame size == height and width is a multiple.
+        var h = sourceStrip.Height;
+        var w = sourceStrip.Width;
+
+        if (h > 0 && w >= h && (w % h) == 0)
+        {
+            return h;
+        }
+
+        // If width divides cleanly by required frames and yields a square frame.
+        if (requiredFrames > 0)
+        {
+            var candidate = w / requiredFrames;
+            if (candidate > 0 && w % requiredFrames == 0 && h >= candidate && (h % candidate) == 0)
+            {
+                return candidate;
+            }
+        }
+
+        // Fallback: assume square frames based on the smaller dimension.
+        return Math.Max(1, Math.Min(w, h));
+    }
+
+    private static Texture2D? ToTexture2D(GraphicsDevice graphicsDevice, Image<Rgba32> image)
+    {
+        var w = image.Width;
+        var h = image.Height;
+
+        var pixels = new Rgba32[w * h];
+        image.CopyPixelDataTo(pixels);
+
+        var data = new Microsoft.Xna.Framework.Color[pixels.Length];
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var p = pixels[i];
+            data[i] = new Microsoft.Xna.Framework.Color(p.R, p.G, p.B, p.A);
+        }
+
+        var tex = new Texture2D(graphicsDevice, w, h);
+        tex.SetData(data);
+        return tex;
+    }
+
+    private static string? PickFirstExisting(string folder, params string[] fileNames)
+    {
+        foreach (var name in fileNames)
+        {
+            var path = Path.Combine(folder, name);
+            if (File.Exists(path))
+            {
+                return path;
+            }
+        }
+
+        // Fallback: any PNG.
+        try
+        {
+            var any = Directory.GetFiles(folder, "*.png", SearchOption.TopDirectoryOnly);
+            return any.Length > 0 ? any[0] : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}
