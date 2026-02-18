@@ -16,6 +16,8 @@ public sealed class LoadingState : IGameState
     private AnimatedGifTexture? _gif;
     private double _elapsed;
 
+    private const double MinDisplaySeconds = 2.0;
+
     public LoadingState(GameContext context, GameStateManager stateManager)
     {
         _context = context;
@@ -60,7 +62,7 @@ public sealed class LoadingState : IGameState
         _elapsed += dt;
         _gif?.Update((float)dt);
 
-        if (_elapsed >= 5.0)
+        if (_elapsed >= MinDisplaySeconds)
         {
             _stateManager.Change(new IntroMenuState(_context, _stateManager));
         }

@@ -71,12 +71,12 @@ public sealed class IntroMenuState : IGameState
                 case 0:
                     if (_continueLevel != null)
                     {
-                        _stateManager.Change(new PlayingState(_context, _stateManager, _continueLevel));
+                        _stateManager.Change(new LevelLoadingState(_context, _stateManager, _continueLevel));
                     }
                     break;
                 case 1:
                     LevelCatalog.TryClearCurrentLevel();
-                    _stateManager.Change(new PlayingState(_context, _stateManager, GetDefaultLevel()));
+                    _stateManager.Change(new LevelLoadingState(_context, _stateManager, GetDefaultLevel()));
                     break;
                 case 2:
                     _stateManager.Change(new LevelSelectState(_context, _stateManager));

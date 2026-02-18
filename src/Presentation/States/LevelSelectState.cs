@@ -70,7 +70,7 @@ public sealed class LevelSelectState : IGameState
                 var level = _levels[_selectedIndex];
                 if (level.LevelAvaiable)
                 {
-                    _stateManager.Change(new PlayingState(_context, _stateManager, level));
+                    _stateManager.Change(new LevelLoadingState(_context, _stateManager, level));
                 }
             }
             else

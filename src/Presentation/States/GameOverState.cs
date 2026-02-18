@@ -39,7 +39,7 @@ public sealed class GameOverState : IGameState
     {
         if (_context.InputService.IsFirePressed())
         {
-            _stateManager.Change(new PlayingState(_context, _stateManager, _level));
+            _stateManager.Change(new LevelLoadingState(_context, _stateManager, _level));
         }
     }
 
