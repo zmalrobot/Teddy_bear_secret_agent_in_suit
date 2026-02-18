@@ -18,6 +18,7 @@ public sealed class IntroMenuState : IGameState
     {
         "Start Game",
         "Level Select",
+        "Options",
         "Exit"
     };
 
@@ -73,6 +74,9 @@ public sealed class IntroMenuState : IGameState
                     _stateManager.Change(new LevelSelectState(_context, _stateManager));
                     break;
                 case 2:
+                    _stateManager.Change(new OptionsState(_context, _stateManager));
+                    break;
+                case 3:
                     _context.ExitGame();
                     break;
             }

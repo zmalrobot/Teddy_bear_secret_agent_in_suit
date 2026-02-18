@@ -7,6 +7,7 @@ using BlipBlopClone.Core.States;
 using BlipBlopClone.Core.Animation;
 using BlipBlopClone.Domain.Systems;
 using BlipBlopClone.Presentation.States;
+using BlipBlopClone.Presentation.UI;
 using BlipBlopClone.Services.Audio;
 
 namespace BlipBlopClone;
@@ -19,17 +20,41 @@ public class Game1 : Game
     private readonly CollisionSystem _collisionSystem;
     private readonly AnimationSystem _animationSystem;
     private readonly SoundManager _soundManager;
+    private readonly GameSettings _settings;
 
     private SpriteBatch? _spriteBatch;
     private Camera2D? _camera;
     private GameContext? _context;
+    private PixelFont? _debugFont;
+    private double _fpsAccum;
+    private int _fpsFrames;
+    private int _fps;
 
     public Game1()
     {
+        _settings = new GameSettings();
+
         _graphics = new GraphicsDeviceManager(this)
         {
             PreferredBackBufferWidth = 1280,
             PreferredBackBufferHeight = 720
+        };
+
+        _graphics.PreparingDeviceSettings += (_, e) =>
+        {
+            var adapters = GraphicsAdapter.Adapters;
+            if (adapters.Count == 0)
+            {
+                return;
+            }
+
+            var index = _settings.PreferredAdapterIndex;
+            if (index < 0 || index >= adapters.Count)
+            {
+                index = 0;
+            }
+
+            e.GraphicsDeviceInformation.Adapter = adapters[index];
         };
 
         Content.RootDirectory = "Content";
@@ -52,8 +77,9 @@ public class Game1 : Game
     protected override void LoadContent()
     {
         _spriteBatch = new SpriteBatch(GraphicsDevice);
+        _debugFont = new PixelFont(GraphicsDevice);
         _camera ??= new Camera2D(GraphicsDevice.Viewport);
-        _context = new GameContext(Content, GraphicsDevice, _spriteBatch, _inputService, _camera, _collisionSystem, _animationSystem, _soundManager, Exit);
+        _context = new GameContext(Content, _graphics, GraphicsDevice, Window, _spriteBatch, _inputService, _camera, _collisionSystem, _animationSystem, _soundManager, Exit, _settings);
         _stateManager.Push(new IntroMenuState(_context, _stateManager));
     }
 
@@ -63,7 +89,7 @@ public class Game1 : Game
 
         if (_inputService.IsPausePressed())
         {
-            if (_stateManager.Peek() is not PauseState)
+            if (_stateManager.Peek() is PlayingState)
             {
                 _stateManager.Push(new PauseState(_context!, _stateManager));
             }
@@ -77,6 +103,30 @@ public class Game1 : Game
     {
         GraphicsDevice.Clear(Color.Black);
         _stateManager.Draw(gameTime);
+
+        if (_context?.Settings.ShowFps == true && _debugFont != null && _spriteBatch != null)
+        {
+            _fpsAccum += gameTime.ElapsedGameTime.TotalSeconds;
+            _fpsFrames++;
+            if (_fpsAccum >= 1.0)
+            {
+                _fps = (int)System.Math.Round(_fpsFrames / _fpsAccum);
+                _fpsFrames = 0;
+                _fpsAccum = 0;
+            }
+
+            _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
+            _debugFont.DrawString(_spriteBatch, $"FPS: {_fps}", new Vector2(10f, 10f), Color.LimeGreen, 2);
+            _spriteBatch.End();
+        }
+
         base.Draw(gameTime);
+    }
+
+    protected override void UnloadContent()
+    {
+        _debugFont?.Dispose();
+        _debugFont = null;
+        base.UnloadContent();
     }
 }

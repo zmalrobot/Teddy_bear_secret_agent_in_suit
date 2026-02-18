@@ -16,17 +16,22 @@ public sealed class GameContext
 {
     public GameContext(
         ContentManager content,
+        GraphicsDeviceManager graphics,
         GraphicsDevice graphicsDevice,
+        GameWindow window,
         SpriteBatch spriteBatch,
         IInputService inputService,
         Camera2D camera,
         CollisionSystem collisionSystem,
         AnimationSystem animationSystem,
         SoundManager soundManager,
-        System.Action exitGame)
+        System.Action exitGame,
+        GameSettings settings)
     {
         Content = content;
+        Graphics = graphics;
         GraphicsDevice = graphicsDevice;
+        Window = window;
         SpriteBatch = spriteBatch;
         InputService = inputService;
         Camera = camera;
@@ -34,10 +39,13 @@ public sealed class GameContext
         AnimationSystem = animationSystem;
         SoundManager = soundManager;
         ExitGame = exitGame;
+        Settings = settings;
     }
 
     public ContentManager Content { get; }
+    public GraphicsDeviceManager Graphics { get; }
     public GraphicsDevice GraphicsDevice { get; }
+    public GameWindow Window { get; }
     public SpriteBatch SpriteBatch { get; }
     public IInputService InputService { get; }
     public Camera2D Camera { get; }
@@ -45,4 +53,5 @@ public sealed class GameContext
     public AnimationSystem AnimationSystem { get; }
     public SoundManager SoundManager { get; }
     public System.Action ExitGame { get; }
+    public GameSettings Settings { get; }
 }

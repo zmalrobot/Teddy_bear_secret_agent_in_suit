@@ -13,6 +13,8 @@ public sealed class SoundManager
     private readonly Dictionary<string, Song> _songs = new();
     private string? _currentSongKey;
 
+    public bool Enabled { get; set; } = true;
+
     public void RegisterSoundEffect(string key, SoundEffect soundEffect)
     {
         _soundEffects[key] = soundEffect;
@@ -25,6 +27,11 @@ public sealed class SoundManager
 
     public void PlaySoundEffect(string key, float volume = 1f)
     {
+        if (!Enabled)
+        {
+            return;
+        }
+
         if (_soundEffects.TryGetValue(key, out var effect))
         {
             effect.Play(volume, 0f, 0f);
@@ -33,6 +40,11 @@ public sealed class SoundManager
 
     public void PlaySong(string key, bool loop = true)
     {
+        if (!Enabled)
+        {
+            return;
+        }
+
         if (_currentSongKey == key)
         {
             return;
