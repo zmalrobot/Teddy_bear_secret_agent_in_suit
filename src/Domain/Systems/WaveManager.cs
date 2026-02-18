@@ -60,7 +60,7 @@ public sealed class WaveManager
         var wave = _waves.Dequeue();
         foreach (var spawn in wave.Spawns)
         {
-            spawned.Add(_enemyFactory.Create(spawn.Type, spawn.Position));
+            spawned.Add(_enemyFactory.Create(spawn.EnemyId, spawn.Position));
         }
 
         _countdown = wave.DelayAfterWave;
@@ -84,12 +84,12 @@ public sealed class WaveDefinition
 
 public sealed class EnemySpawn
 {
-    public EnemySpawn(EnemyType type, Vector2 position)
+    public EnemySpawn(int enemyId, Vector2 position)
     {
-        Type = type;
+        EnemyId = enemyId;
         Position = position;
     }
 
-    public EnemyType Type { get; }
+    public int EnemyId { get; }
     public Vector2 Position { get; }
 }

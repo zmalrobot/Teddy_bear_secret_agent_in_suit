@@ -18,6 +18,12 @@ public sealed class LevelConfig
     /// </summary>
     public string LevelMusic { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Per-level enemy requirements. Each entry points at a folder under Content/Enemies (e.g. 1..6)
+    /// and a count of how many must be defeated to complete the level.
+    /// </summary>
+    public List<LevelEnemyRequirement> EnemiesToKill { get; set; } = new();
+
     // NOTE: The name is intentionally spelled to match the requested JSON schema.
     [JsonIgnore]
     public bool LevelAvaiable { get; set; } = false;
@@ -27,4 +33,10 @@ public sealed class LevelConfig
 
     [JsonIgnore]
     public string? SourceFilePath { get; set; }
+}
+
+public sealed class LevelEnemyRequirement
+{
+    public int EnemyId { get; set; }
+    public int Count { get; set; }
 }

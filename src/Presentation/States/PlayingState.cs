@@ -37,9 +37,8 @@ public sealed class PlayingState : IGameState
     private Texture2D? _playerHandTexture;
     private string _appliedGunFile = string.Empty;
     private PlayerCharacter _appliedCharacter;
-    private Texture2D? _patrolTexture;
-    private Texture2D? _chargerTexture;
-    private Texture2D? _turretTexture;
+    private readonly Dictionary<int, Texture2D> _enemyTextures = new();
+    private Texture2D? _enemyFallbackTexture;
     private Texture2D? _powerUpTexture;
     private Texture2D? _playerBulletTexture;
     private Texture2D? _enemyBulletTexture;
@@ -48,6 +47,8 @@ public sealed class PlayingState : IGameState
     private Player? _player;
     private int _score;
     private int _lives;
+    private int _enemiesKilled;
+    private int _enemiesRequired;
     private bool _isGameOver;
     private readonly Vector2 _spawnPoint = new(96f, 620f);
     private ParallaxBackground? _background;
@@ -65,6 +66,8 @@ public sealed class PlayingState : IGameState
         // Lives are shared across all levels and persisted.
         _lives = Math.Clamp(PlayerProgressCatalog.Current.Lives, 0, 99);
         _isGameOver = false;
+        _enemiesKilled = 0;
+        _enemiesRequired = GetEnemyKillRequirement(_level);
 
         TryPlayLevelMusic();
 
@@ -80,9 +83,9 @@ public sealed class PlayingState : IGameState
 
         _particleSystem = new ParticleSystem(_pixelTexture!);
         _powerUpSystem = new PowerUpSystem(_powerUpTexture!);
-        _enemyFactory = new EnemyFactory(() => _player.Position, _bulletFactory, _patrolTexture!, _chargerTexture!, _turretTexture!);
+        _enemyFactory = new EnemyFactory(() => _player.Position, _bulletFactory, _enemyTextures, _enemyFallbackTexture!);
         var waveManager = new WaveManager(_enemyFactory);
-        waveManager.LoadWaves(CreateWaves());
+        waveManager.LoadWaves(CreateWavesFromLevelConfig(_level));
 
         _hitPause = new HitPauseController();
         _world = new GameWorld(_context.CollisionSystem, _context.AnimationSystem, waveManager, _powerUpSystem, _particleSystem, _hitPause);
@@ -113,9 +116,8 @@ public sealed class PlayingState : IGameState
         DisposeTexture(ref _playerTexture);
         DisposeTexture(ref _playerGunTexture);
         DisposeTexture(ref _playerHandTexture);
-        DisposeTexture(ref _patrolTexture);
-        DisposeTexture(ref _chargerTexture);
-        DisposeTexture(ref _turretTexture);
+        DisposeEnemyTextures();
+        DisposeTexture(ref _enemyFallbackTexture);
         DisposeTexture(ref _powerUpTexture);
         DisposeTexture(ref _playerBulletTexture);
         DisposeTexture(ref _enemyBulletTexture);
@@ -256,11 +258,10 @@ public sealed class PlayingState : IGameState
 
             var pauseHint = _context.Localization.T("hud.pauseHint", "PAUSE: ESC");
 
-            var totalWaves = _world.WaveManager.TotalWaves;
             var progressPercent = 0;
-            if (totalWaves > 0)
+            if (_enemiesRequired > 0)
             {
-                var ratio = _world.WaveManager.CurrentWave / (float)totalWaves;
+                var ratio = _enemiesKilled / (float)_enemiesRequired;
                 progressPercent = (int)MathHelper.Clamp(ratio * 100f, 0f, 100f);
             }
 
@@ -321,6 +322,15 @@ public sealed class PlayingState : IGameState
     {
         _context.SoundManager.PlaySoundEffect("enemy_down");
         _context.Camera.Shake(8f, 0.2f);
+
+        if (_enemiesRequired > 0)
+        {
+            _enemiesKilled = Math.Min(_enemiesKilled + 1, _enemiesRequired);
+            if (_enemiesKilled >= _enemiesRequired)
+            {
+                CompleteLevel();
+            }
+        }
     }
 
     private void OnEnemyDamaged(Vector2 position)
@@ -372,11 +382,11 @@ public sealed class PlayingState : IGameState
 
         _playerTexture ??= ProceduralSpriteBuilder.CreatePlayerSheet(_context.GraphicsDevice);
 
-        // Keep enemies/powerups/bullets procedural for now.
-        // Enemy sheet exists, but enemies currently treat their texture size as their sprite; keep simple sized textures.
-        _patrolTexture = CreateSolidTexture(Color.DarkRed, 24, 32);
-        _chargerTexture = CreateSolidTexture(Color.Firebrick, 26, 34);
-        _turretTexture = CreateSolidTexture(Color.DarkSlateBlue, 28, 28);
+        // Enemies: load from Content/Enemies/<id> (fallback to procedural blocks).
+        DisposeEnemyTextures();
+        DisposeTexture(ref _enemyFallbackTexture);
+        _enemyFallbackTexture = CreateSolidTexture(Color.DarkRed, 32, 32);
+        LoadEnemyTexturesForLevel(_level);
         _powerUpTexture = CreateSolidTexture(Color.LightGreen, 16, 16);
 
         // Bullet sheet exists; we still use small textures for bullets.
@@ -385,6 +395,38 @@ public sealed class PlayingState : IGameState
         _pixelTexture = CreateSolidTexture(Color.White, 1, 1);
 
         BuildBackground();
+    }
+
+    private void LoadEnemyTexturesForLevel(LevelConfig? level)
+    {
+        var ids = GetEnemyIds(level);
+        if (ids.Count == 0)
+        {
+            ids.Add(1);
+        }
+
+        foreach (var enemyId in ids)
+        {
+            if (_enemyTextures.ContainsKey(enemyId))
+            {
+                continue;
+            }
+
+            if (EnemyTextureCatalog.TryLoadEnemyIdleTexture(_context.GraphicsDevice, enemyId, out var tex) && tex != null)
+            {
+                _enemyTextures[enemyId] = tex;
+            }
+        }
+    }
+
+    private void DisposeEnemyTextures()
+    {
+        foreach (var kvp in _enemyTextures)
+        {
+            kvp.Value.Dispose();
+        }
+
+        _enemyTextures.Clear();
     }
 
     private static string? TryResolvePlayerCharacterFolder(PlayerCharacter character)
@@ -461,27 +503,187 @@ public sealed class PlayingState : IGameState
         return texture;
     }
 
-    private IEnumerable<WaveDefinition> CreateWaves()
+    private IEnumerable<WaveDefinition> CreateWavesFromLevelConfig(LevelConfig? level)
     {
-        yield return new WaveDefinition(3f, new[]
+        // Convert the JSON requirements into deterministic waves until all required enemies are spawned.
+        // If JSON is missing/invalid, default to a small set.
+        var remaining = BuildRemainingCounts(level);
+        if (remaining.Count == 0)
         {
-            new EnemySpawn(EnemyType.Patrol, new Vector2(520f, 620f)),
-            new EnemySpawn(EnemyType.Patrol, new Vector2(720f, 620f))
-        });
+            remaining[1] = 10;
+        }
 
-        yield return new WaveDefinition(4f, new[]
+        var spawnPoints = new[]
         {
-            new EnemySpawn(EnemyType.Charger, new Vector2(600f, 620f)),
-            new EnemySpawn(EnemyType.Patrol, new Vector2(820f, 620f)),
-            new EnemySpawn(EnemyType.Patrol, new Vector2(400f, 620f))
-        });
+            new Vector2(520f, 620f),
+            new Vector2(720f, 620f),
+            new Vector2(820f, 620f),
+            new Vector2(400f, 620f),
+            new Vector2(900f, 580f),
+            new Vector2(650f, 620f)
+        };
 
-        yield return new WaveDefinition(5f, new[]
+        var pointIndex = 0;
+        const int spawnsPerWave = 3;
+        const float delayAfterWave = 3.5f;
+
+        while (TotalRemaining(remaining) > 0)
         {
-            new EnemySpawn(EnemyType.Turret, new Vector2(900f, 580f)),
-            new EnemySpawn(EnemyType.Charger, new Vector2(500f, 620f)),
-            new EnemySpawn(EnemyType.Patrol, new Vector2(650f, 620f))
-        });
+            var spawns = new List<EnemySpawn>(spawnsPerWave);
+            for (var i = 0; i < spawnsPerWave && TotalRemaining(remaining) > 0; i++)
+            {
+                var enemyId = PickNextEnemyId(remaining);
+                if (enemyId <= 0)
+                {
+                    break;
+                }
+
+                remaining[enemyId]--;
+                var pos = spawnPoints[pointIndex % spawnPoints.Length];
+                pointIndex++;
+                spawns.Add(new EnemySpawn(enemyId, pos));
+            }
+
+            if (spawns.Count > 0)
+            {
+                yield return new WaveDefinition(delayAfterWave, spawns);
+            }
+        }
+    }
+
+    private static Dictionary<int, int> BuildRemainingCounts(LevelConfig? level)
+    {
+        var result = new Dictionary<int, int>();
+        if (level?.EnemiesToKill == null)
+        {
+            return result;
+        }
+
+        foreach (var req in level.EnemiesToKill)
+        {
+            if (req == null)
+            {
+                continue;
+            }
+
+            if (req.EnemyId <= 0 || req.Count <= 0)
+            {
+                continue;
+            }
+
+            if (result.TryGetValue(req.EnemyId, out var existing))
+            {
+                result[req.EnemyId] = existing + req.Count;
+            }
+            else
+            {
+                result[req.EnemyId] = req.Count;
+            }
+        }
+
+        return result;
+    }
+
+    private static int TotalRemaining(Dictionary<int, int> remaining)
+    {
+        var total = 0;
+        foreach (var kvp in remaining)
+        {
+            if (kvp.Value > 0)
+            {
+                total += kvp.Value;
+            }
+        }
+
+        return total;
+    }
+
+    private static int PickNextEnemyId(Dictionary<int, int> remaining)
+    {
+        // Deterministic pick: first id with remaining > 0 in sorted order.
+        foreach (var id in remaining.Keys.OrderBy(k => k))
+        {
+            if (remaining[id] > 0)
+            {
+                return id;
+            }
+        }
+
+        return -1;
+    }
+
+    private static int GetEnemyKillRequirement(LevelConfig? level)
+    {
+        if (level?.EnemiesToKill == null || level.EnemiesToKill.Count == 0)
+        {
+            return 0;
+        }
+
+        var total = 0;
+        foreach (var req in level.EnemiesToKill)
+        {
+            if (req == null)
+            {
+                continue;
+            }
+
+            if (req.Count > 0)
+            {
+                total += req.Count;
+            }
+        }
+
+        return Math.Max(0, total);
+    }
+
+    private static HashSet<int> GetEnemyIds(LevelConfig? level)
+    {
+        var ids = new HashSet<int>();
+        if (level?.EnemiesToKill == null)
+        {
+            return ids;
+        }
+
+        foreach (var req in level.EnemiesToKill)
+        {
+            if (req != null && req.EnemyId > 0)
+            {
+                ids.Add(req.EnemyId);
+            }
+        }
+
+        return ids;
+    }
+
+    private void CompleteLevel()
+    {
+        if (_world == null)
+        {
+            return;
+        }
+
+        // Unlock the next level (if any) and set it as the new current "Continue" target.
+        var levels = LevelCatalog.LoadAllLevels();
+        LevelConfig? next = null;
+        if (_level != null)
+        {
+            next = levels.FirstOrDefault(l => l.LevelOrder == _level.LevelOrder + 1);
+        }
+
+        if (next != null)
+        {
+            LevelCatalog.TrySetLevelAvaiable(next, true);
+            LevelCatalog.TrySetCurrentLevel(next);
+        }
+        else
+        {
+            // No next level: clear current so Continue doesn't point to a non-existent progression.
+            LevelCatalog.TryClearCurrentLevel();
+        }
+
+        // Stop level music and return to level select.
+        _context.SoundManager.StopSong();
+        _stateManager.Change(new LevelSelectState(_context, _stateManager));
     }
 
     private void DisposeTexture(ref Texture2D? texture)
