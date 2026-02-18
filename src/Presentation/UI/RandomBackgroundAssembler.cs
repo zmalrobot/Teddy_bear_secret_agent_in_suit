@@ -92,6 +92,7 @@ public static class RandomBackgroundAssembler
             .ToArray();
 
         var count = ordered.Length;
+        var layersAdded = 0;
         for (var i = 0; i < count; i++)
         {
             var path = ordered[i];
@@ -104,6 +105,14 @@ public static class RandomBackgroundAssembler
             var t = count == 1 ? 0f : i / (float)(count - 1);
             var scroll = MathHelper.Lerp(0.02f, 0.26f, t);
             background.AddLayer(texture, scrollFactor: scroll, baseOffset: Vector2.Zero, tint: Color.White);
+            layersAdded++;
+        }
+
+        if (layersAdded == 0)
+        {
+            background.Dispose();
+            background = null!;
+            return false;
         }
 
         return true;

@@ -5,6 +5,7 @@ using BlipBlopClone.Core.States;
 using BlipBlopClone.Presentation.UI;
 using System.IO;
 using BlipBlopClone.Core.Levels;
+using BlipBlopClone.Content;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -37,7 +38,18 @@ public sealed class LevelSelectState : IGameState
         if (RandomBackgroundAssembler.TryBuild(_context.GraphicsDevice, out var bg))
         {
             _background = bg;
+            return;
         }
+
+        _background = new ParallaxBackground();
+        var gradient = ProceduralSpriteBuilder.CreateGradientBackground(_context.GraphicsDevice);
+        var clouds = ProceduralSpriteBuilder.CreateParallaxClouds(_context.GraphicsDevice);
+        var city = ProceduralSpriteBuilder.CreateCityLayer(_context.GraphicsDevice);
+        var pipes = ProceduralSpriteBuilder.CreateForegroundPipes(_context.GraphicsDevice);
+        _background.AddLayer(gradient, scrollFactor: 0.02f, baseOffset: Vector2.Zero, tint: Color.White);
+        _background.AddLayer(clouds, scrollFactor: 0.08f, baseOffset: new Vector2(0f, -10f), tint: Color.White);
+        _background.AddLayer(city, scrollFactor: 0.18f, baseOffset: new Vector2(0f, 0f), tint: Color.White);
+        _background.AddLayer(pipes, scrollFactor: 0.30f, baseOffset: new Vector2(0f, 0f), tint: Color.White);
     }
 
     public void OnExit()

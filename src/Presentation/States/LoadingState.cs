@@ -5,6 +5,7 @@ using BlipBlopClone.Core.States;
 using BlipBlopClone.Presentation.UI;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using BlipBlopClone.Content;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -13,6 +14,7 @@ public sealed class LoadingState : IGameState
     private readonly GameContext _context;
     private readonly GameStateManager _stateManager;
     private PixelFont? _font;
+    private ParallaxBackground? _background;
     private AnimatedGifTexture? _gif;
     private Texture2D? _fadeTexture;
     private double _elapsed;
@@ -30,6 +32,25 @@ public sealed class LoadingState : IGameState
     {
         _elapsed = 0;
         _font = new PixelFont(_context.GraphicsDevice);
+
+        _background?.Dispose();
+        _background = null;
+        if (RandomBackgroundAssembler.TryBuild(_context.GraphicsDevice, out var bg))
+        {
+            _background = bg;
+        }
+        else
+        {
+            _background = new ParallaxBackground();
+            var gradient = ProceduralSpriteBuilder.CreateGradientBackground(_context.GraphicsDevice);
+            var clouds = ProceduralSpriteBuilder.CreateParallaxClouds(_context.GraphicsDevice);
+            var city = ProceduralSpriteBuilder.CreateCityLayer(_context.GraphicsDevice);
+            var pipes = ProceduralSpriteBuilder.CreateForegroundPipes(_context.GraphicsDevice);
+            _background.AddLayer(gradient, scrollFactor: 0.02f, baseOffset: Vector2.Zero, tint: Color.White);
+            _background.AddLayer(clouds, scrollFactor: 0.08f, baseOffset: new Vector2(0f, -10f), tint: Color.White);
+            _background.AddLayer(city, scrollFactor: 0.18f, baseOffset: new Vector2(0f, 0f), tint: Color.White);
+            _background.AddLayer(pipes, scrollFactor: 0.30f, baseOffset: new Vector2(0f, 0f), tint: Color.White);
+        }
 
         _fadeTexture?.Dispose();
         _fadeTexture = new Texture2D(_context.GraphicsDevice, 1, 1);
@@ -55,6 +76,9 @@ public sealed class LoadingState : IGameState
 
     public void OnExit()
     {
+        _background?.Dispose();
+        _background = null;
+
         _gif?.Dispose();
         _gif = null;
 
@@ -83,6 +107,11 @@ public sealed class LoadingState : IGameState
         var viewport = _context.GraphicsDevice.Viewport;
 
         spriteBatch.Begin(samplerState: SamplerState.PointClamp);
+
+        if (_background != null)
+        {
+            _background.Draw(spriteBatch, _context.Camera.Position);
+        }
 
         var title = _context.Localization.T("game.title", "Kill the brainrot");
         if (_font != null)
