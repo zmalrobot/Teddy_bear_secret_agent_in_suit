@@ -148,11 +148,7 @@ public class Game1 : Game
 
             _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
             var text = _context?.Localization.F("hud.fps", _fps) ?? $"FPS: {_fps}";
-            var size = _debugFont.MeasureString(text, 2);
-            var viewport = GraphicsDevice.Viewport;
-            var margin = 18f;
-            var pos = new Vector2(viewport.Width - size.X - margin, viewport.Height - size.Y - margin);
-            _debugFont.DrawString(_spriteBatch, text, pos, Color.Black, 2);
+            _debugFont.DrawString(_spriteBatch, text, new Vector2(10f, 10f), Color.Black, 2);
             _spriteBatch.End();
         }
 
