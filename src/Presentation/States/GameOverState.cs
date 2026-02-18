@@ -10,14 +10,16 @@ public sealed class GameOverState : IGameState
     private readonly GameContext _context;
     private readonly GameStateManager _stateManager;
     private readonly int _finalScore;
+    private readonly string? _levelName;
     private Texture2D? _overlayTexture;
     private SpriteFont? _font;
 
-    public GameOverState(GameContext context, GameStateManager stateManager, int finalScore)
+    public GameOverState(GameContext context, GameStateManager stateManager, int finalScore, string? levelName)
     {
         _context = context;
         _stateManager = stateManager;
         _finalScore = finalScore;
+        _levelName = levelName;
     }
 
     public void OnEnter()
@@ -36,7 +38,7 @@ public sealed class GameOverState : IGameState
     {
         if (_context.InputService.IsFirePressed())
         {
-            _stateManager.Change(new PlayingState(_context, _stateManager));
+            _stateManager.Change(new PlayingState(_context, _stateManager, _levelName));
         }
     }
 

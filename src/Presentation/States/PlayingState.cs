@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using System.Linq;
+using System.IO;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Core;
@@ -20,7 +20,7 @@ public sealed class PlayingState : IGameState
 {
     private readonly GameContext _context;
     private readonly GameStateManager _stateManager;
-    private readonly int _startAtLevel;
+    private readonly string? _levelName;
     private GameWorld? _world;
     private HitPauseController? _hitPause;
     private IBulletFactory? _bulletFactory;
@@ -44,11 +44,11 @@ public sealed class PlayingState : IGameState
     private readonly Vector2 _spawnPoint = new(96f, 620f);
     private ParallaxBackground? _background;
 
-    public PlayingState(GameContext context, GameStateManager stateManager, int startAtLevel = 1)
+    public PlayingState(GameContext context, GameStateManager stateManager, string? levelName)
     {
         _context = context;
         _stateManager = stateManager;
-        _startAtLevel = startAtLevel < 1 ? 1 : startAtLevel;
+        _levelName = levelName;
     }
 
     public void OnEnter()
@@ -56,6 +56,8 @@ public sealed class PlayingState : IGameState
         _score = 0;
         _lives = 3;
         _isGameOver = false;
+
+        TryPlayLevelMusic();
 
         CreateRuntimeTextures();
         _font = SafeLoadFont("Fonts/Default");
@@ -72,7 +74,7 @@ public sealed class PlayingState : IGameState
         _powerUpSystem = new PowerUpSystem(_powerUpTexture!);
         _enemyFactory = new EnemyFactory(() => _player.Position, _bulletFactory, _patrolTexture!, _chargerTexture!, _turretTexture!);
         var waveManager = new WaveManager(_enemyFactory);
-        waveManager.LoadWaves(CreateWaves().Skip(_startAtLevel - 1));
+        waveManager.LoadWaves(CreateWaves());
 
         _hitPause = new HitPauseController();
         _world = new GameWorld(_context.CollisionSystem, _context.AnimationSystem, waveManager, _powerUpSystem, _particleSystem, _hitPause);
@@ -180,7 +182,7 @@ public sealed class PlayingState : IGameState
         else
         {
             _isGameOver = true;
-            _stateManager.Change(new GameOverState(_context, _stateManager, _score));
+            _stateManager.Change(new GameOverState(_context, _stateManager, _score, _levelName));
         }
     }
 
@@ -240,6 +242,12 @@ public sealed class PlayingState : IGameState
     {
         _background?.Dispose();
 
+        if (!string.IsNullOrWhiteSpace(_levelName) && RandomBackgroundAssembler.TryBuildForLevel(_context.GraphicsDevice, _levelName!, out var levelBg))
+        {
+            _background = levelBg;
+            return;
+        }
+
         if (RandomBackgroundAssembler.TryBuild(_context.GraphicsDevice, out var bg))
         {
             _background = bg;
@@ -257,6 +265,20 @@ public sealed class PlayingState : IGameState
         _background.AddLayer(clouds, scrollFactor: 0.08f, baseOffset: new Vector2(0f, -10f), tint: Color.White);
         _background.AddLayer(city, scrollFactor: 0.18f, baseOffset: new Vector2(0f, 0f), tint: Color.White);
         _background.AddLayer(pipes, scrollFactor: 0.30f, baseOffset: new Vector2(0f, 0f), tint: Color.White);
+    }
+
+    private void TryPlayLevelMusic()
+    {
+        if (string.IsNullOrWhiteSpace(_levelName))
+        {
+            return;
+        }
+
+        var path = FileContentLocator.TryFindMusicPath(_levelName);
+        if (path != null)
+        {
+            _context.SoundManager.PlaySongFromFile(path, loop: true);
+        }
     }
 
     private Texture2D CreateSolidTexture(Color color, int width, int height)

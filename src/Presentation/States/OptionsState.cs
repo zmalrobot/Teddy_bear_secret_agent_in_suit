@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Core;
 using BlipBlopClone.Core.States;
 using BlipBlopClone.Presentation.UI;
+using System.IO;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -52,6 +53,8 @@ public sealed class OptionsState : IGameState
     {
         _font = new PixelFont(_context.GraphicsDevice);
         _selectedIndex = 0;
+
+        TryPlayMainMenuMusic();
 
         _background?.Dispose();
         _background = null;
@@ -281,4 +284,15 @@ public sealed class OptionsState : IGameState
         WindowMode.FullscreenWindow => "Fullscreen Window",
         _ => "Window"
     };
+
+    private void TryPlayMainMenuMusic()
+    {
+        var path = FileContentLocator.TryFindMusicPath("MainMenu");
+        if (path == null)
+        {
+            return;
+        }
+
+        _context.SoundManager.PlaySongFromFile(path, loop: true);
+    }
 }

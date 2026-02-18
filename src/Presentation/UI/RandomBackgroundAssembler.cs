@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using BlipBlopClone.Core;
 
 namespace BlipBlopClone.Presentation.UI;
 
@@ -13,7 +15,7 @@ public static class RandomBackgroundAssembler
     {
         background = new ParallaxBackground();
 
-        var root = ResolveBackgroundRoot();
+        var root = FileContentLocator.TryGetBackgroundsRoot();
         if (root == null)
         {
             background.Dispose();
@@ -63,24 +65,63 @@ public static class RandomBackgroundAssembler
         return true;
     }
 
-    private static string? ResolveBackgroundRoot()
+    public static bool TryBuildForLevel(GraphicsDevice graphicsDevice, string levelName, out ParallaxBackground background)
     {
-        // Prefer the app base directory (bin output); fall back to repo-relative current directory.
-        var baseDir = AppContext.BaseDirectory;
-        var inBin = Path.Combine(baseDir, "Content", "Backgrounds");
-        if (Directory.Exists(inBin))
+        background = new ParallaxBackground();
+
+        if (string.IsNullOrWhiteSpace(levelName))
         {
-            return inBin;
+            background.Dispose();
+            background = null!;
+            return false;
         }
 
-        var cwd = Directory.GetCurrentDirectory();
-        var inCwd = Path.Combine(cwd, "Content", "Backgrounds");
-        if (Directory.Exists(inCwd))
+        var root = FileContentLocator.TryGetBackgroundsRoot();
+        if (root == null)
         {
-            return inCwd;
+            background.Dispose();
+            background = null!;
+            return false;
         }
 
-        return null;
+        var levelDir = Path.Combine(root, levelName);
+        if (!Directory.Exists(levelDir))
+        {
+            background.Dispose();
+            background = null!;
+            return false;
+        }
+
+        var variantDir = PickLeafDirectoryWithPngs(levelDir) ?? levelDir;
+        var pngs = SafeGetFiles(variantDir, "*.png").ToArray();
+        if (pngs.Length == 0)
+        {
+            background.Dispose();
+            background = null!;
+            return false;
+        }
+
+        var ordered = pngs
+            .OrderBy(GetLayerPriority)
+            .ThenBy(p => Path.GetFileName(p), StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        var count = ordered.Length;
+        for (var i = 0; i < count; i++)
+        {
+            var path = ordered[i];
+            var texture = LoadTexture(graphicsDevice, path);
+            if (texture == null)
+            {
+                continue;
+            }
+
+            var t = count == 1 ? 0f : i / (float)(count - 1);
+            var scroll = MathHelper.Lerp(0.02f, 0.30f, t);
+            background.AddLayer(texture, scrollFactor: scroll, baseOffset: Vector2.Zero, tint: Color.White);
+        }
+
+        return true;
     }
 
     private static IEnumerable<string> SafeGetDirectories(string path)
@@ -156,16 +197,25 @@ public static class RandomBackgroundAssembler
         var name = Path.GetFileNameWithoutExtension(path) ?? string.Empty;
         name = name.ToLowerInvariant();
 
+        // Prefer explicit numeric ordering if the user renamed layers like "00_sky", "10_mountains", "90_fg".
+        // Lower number = further back.
+        var match = Regex.Match(name, "^(?<n>\\d{1,3})[ _-]");
+        if (match.Success && int.TryParse(match.Groups["n"].Value, out var n))
+        {
+            return n;
+        }
+
         // Lower number = drawn first (furthest back).
         if (name.Contains("sky")) return 0;
-        if (name == "bg" || name.EndsWith("_bg") || name.Contains("background")) return 1;
-        if (name.Contains("mount")) return 2;
-        if (name.Contains("hill") || name.Contains("tree")) return 3;
+        if (name == "bg" || name.EndsWith("_bg") || name.Contains("background") || name.Contains("back")) return 1;
+        if (name.Contains("mount") || name.Contains("mountain")) return 2;
+        if (name.Contains("hill") || name.Contains("tree") || name.Contains("cloud")) return 3;
         if (name.Contains("ruins_bg")) return 4;
         if (name.Contains("ruins")) return 5;
-        if (name.Contains("city")) return 6;
-        if (name.Contains("wall")) return 7;
-        if (name.Contains("floor") || name.Contains("stones") || name.Contains("grass")) return 8;
-        return 9;
+        if (name.Contains("city") || name.Contains("build")) return 6;
+        if (name.Contains("wall") || name.Contains("column")) return 7;
+        if (name.Contains("floor") || name.Contains("stone") || name.Contains("grass") || name.Contains("ground")) return 8;
+        if (name.Contains("fg") || name.Contains("front")) return 90;
+        return 50;
     }
 }

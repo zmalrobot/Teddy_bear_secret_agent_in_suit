@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Core;
 using BlipBlopClone.Core.States;
 using BlipBlopClone.Presentation.UI;
+using System.IO;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -32,6 +33,8 @@ public sealed class IntroMenuState : IGameState
     {
         _font = new PixelFont(_context.GraphicsDevice);
         _selectedIndex = 0;
+
+        TryPlayMainMenuMusic();
 
         _background?.Dispose();
         _background = null;
@@ -68,7 +71,7 @@ public sealed class IntroMenuState : IGameState
             switch (_selectedIndex)
             {
                 case 0:
-                    _stateManager.Change(new PlayingState(_context, _stateManager, startAtLevel: 1));
+                    _stateManager.Change(new PlayingState(_context, _stateManager, GetDefaultLevelName()));
                     break;
                 case 1:
                     _stateManager.Change(new LevelSelectState(_context, _stateManager));
@@ -128,5 +131,22 @@ public sealed class IntroMenuState : IGameState
         }
 
         spriteBatch.End();
+    }
+
+    private string? GetDefaultLevelName()
+    {
+        var levels = FileContentLocator.GetLevelNames();
+        return levels.Count > 0 ? levels[0] : null;
+    }
+
+    private void TryPlayMainMenuMusic()
+    {
+        var path = FileContentLocator.TryFindMusicPath("MainMenu");
+        if (path == null)
+        {
+            return;
+        }
+
+        _context.SoundManager.PlaySongFromFile(path, loop: true);
     }
 }
