@@ -55,11 +55,13 @@ public static class PlayerSpriteSheetBuilder
 
     private static bool TryBuildFromStrips(string spritesFolder, Image<Rgba32> sheet)
     {
-        var idlePath = PickFirstExisting(spritesFolder, "Idle.png");
-        var walkPath = PickFirstExisting(spritesFolder, "Walk.png", "Run.png");
-        var jumpPath = PickFirstExisting(spritesFolder, "Jump.png", "Jump_1.png", "Jump_2.png");
-        var shootPath = PickFirstExisting(spritesFolder, "Shoot.png", "Shot_1.png", "Shot_2.png", "Attack_1.png", "Attack_2.png");
-        var deathPath = PickFirstExisting(spritesFolder, "Dead.png", "Death.png");
+        // Important: do NOT fall back to arbitrary PNGs here.
+        // Character packs use numbered names (Idle1.png, Run1.png, ...), and should be handled by the numbered-strip loader.
+        var idlePath = PickFirstExisting(spritesFolder, allowAnyPngFallback: false, "Idle.png");
+        var walkPath = PickFirstExisting(spritesFolder, allowAnyPngFallback: false, "Walk.png", "Run.png");
+        var jumpPath = PickFirstExisting(spritesFolder, allowAnyPngFallback: false, "Jump.png", "Jump_1.png", "Jump_2.png");
+        var shootPath = PickFirstExisting(spritesFolder, allowAnyPngFallback: false, "Shoot.png", "Shot_1.png", "Shot_2.png", "Attack_1.png", "Attack_2.png");
+        var deathPath = PickFirstExisting(spritesFolder, allowAnyPngFallback: false, "Dead.png", "Death.png");
 
         if (idlePath == null || walkPath == null || shootPath == null || deathPath == null)
         {
@@ -84,54 +86,41 @@ public static class PlayerSpriteSheetBuilder
 
     private static bool TryBuildFromNumberedFrames(string spritesFolder, Image<Rgba32> sheet)
     {
-        // Supports folders like Content/Player/Characters/1 Biker that contain e.g. Idle1.png, Run2.png, Sitdown1.png...
-        // We map these into the expected Player.cs sheet layout.
-        var idle = PickNumberedFrames(spritesFolder, "Idle");
-        var run = PickNumberedFrames(spritesFolder, "Run");
-        var walk = PickNumberedFrames(spritesFolder, "Walk");
-        var jump = PickNumberedFrames(spritesFolder, "Jump");
-        var shoot = PickNumberedFrames(spritesFolder, "Shoot");
-        if (shoot.Count == 0)
-        {
-            shoot = PickNumberedFrames(spritesFolder, "Shot");
-        }
-        if (shoot.Count == 0)
-        {
-            shoot = PickNumberedFrames(spritesFolder, "Attack");
-        }
+        // Supports folders like Content/Player/Characters/1 Biker that contain e.g. Idle1.png, Run2.png...
+        // These files are commonly sprite strips (e.g. 192x48 or 288x48) rather than single-frame images.
+        // We therefore treat the first match as a strip and slice frames out of it.
 
-        var death = PickNumberedFrames(spritesFolder, "Dead");
-        if (death.Count == 0)
-        {
-            death = PickNumberedFrames(spritesFolder, "Death");
-        }
-        if (death.Count == 0)
-        {
-            // Many character packs have a "Sitdown" or "Down" pose; use it as a death fallback.
-            death = PickNumberedFrames(spritesFolder, "Sitdown");
-        }
+        var idleStripPath = PickFirstNumbered(spritesFolder, "Idle");
+        var runStripPath = PickFirstNumbered(spritesFolder, "Run");
+        var walkStripPath = PickFirstNumbered(spritesFolder, "Walk");
+        var jumpStripPath = PickFirstNumbered(spritesFolder, "Jump");
+        var shootStripPath = PickFirstNumbered(spritesFolder, "Shoot")
+            ?? PickFirstNumbered(spritesFolder, "Shot")
+            ?? PickFirstNumbered(spritesFolder, "Attack");
+        var deathStripPath = PickFirstNumbered(spritesFolder, "Dead")
+            ?? PickFirstNumbered(spritesFolder, "Death")
+            ?? PickFirstNumbered(spritesFolder, "Sitdown");
 
-        if (idle.Count == 0)
+        if (idleStripPath == null)
         {
             return false;
         }
 
-        var runOrWalk = run.Count > 0 ? run : walk;
-        if (runOrWalk.Count == 0)
+        var locomotionStripPath = runStripPath ?? walkStripPath;
+        if (locomotionStripPath == null)
         {
             return false;
         }
 
-        var jumpFallback = jump.Count > 0 ? jump : idle;
+        jumpStripPath ??= idleStripPath;
+        shootStripPath ??= locomotionStripPath;
+        deathStripPath ??= idleStripPath;
 
-        var shootFallback = shoot.Count > 0 ? shoot : runOrWalk;
-        var deathFallback = death.Count > 0 ? death : idle;
-
-        BlitRowFromFrames(sheet, idle, rowIndex: 0, requiredFrames: 4);
-        BlitRowFromFrames(sheet, runOrWalk, rowIndex: 1, requiredFrames: 6);
-        BlitRowFromFrames(sheet, jumpFallback, rowIndex: 2, requiredFrames: 6);
-        BlitRowFromFrames(sheet, shootFallback, rowIndex: 3, requiredFrames: 4);
-        BlitRowFromFrames(sheet, deathFallback, rowIndex: 4, requiredFrames: 6);
+        BlitRowFromStripPath(sheet, idleStripPath, rowIndex: 0, requiredFrames: 4);
+        BlitRowFromStripPath(sheet, locomotionStripPath, rowIndex: 1, requiredFrames: 6);
+        BlitRowFromStripPath(sheet, jumpStripPath, rowIndex: 2, requiredFrames: 6);
+        BlitRowFromStripPath(sheet, shootStripPath, rowIndex: 3, requiredFrames: 4);
+        BlitRowFromStripPath(sheet, deathStripPath, rowIndex: 4, requiredFrames: 6);
         return true;
     }
 
@@ -144,7 +133,7 @@ public static class PlayerSpriteSheetBuilder
 
         for (var i = 0; i < requiredFrames; i++)
         {
-            var sourceIndex = Math.Min(i, frames - 1);
+            var sourceIndex = frames > 0 ? (i % frames) : 0;
             var (sx, sy) = GetFrameOrigin(sourceIndex, cols, sourceFrameSize);
 
             using var frame = sourceStrip.Clone(ctx => ctx.Crop(new SixLabors.ImageSharp.Rectangle(sx, sy, sourceFrameSize, sourceFrameSize)));
@@ -172,7 +161,7 @@ public static class PlayerSpriteSheetBuilder
 
         for (var i = 0; i < requiredFrames; i++)
         {
-            var sourceIndex = Math.Min(i, framePaths.Count - 1);
+            var sourceIndex = framePaths.Count > 0 ? (i % framePaths.Count) : 0;
             var path = framePaths[sourceIndex];
 
             using var frame = Image.Load<Rgba32>(path);
@@ -187,6 +176,12 @@ public static class PlayerSpriteSheetBuilder
             var dy = rowIndex * FrameSize;
             destSheet.Mutate(ctx => ctx.DrawImage(resized, new SixLabors.ImageSharp.Point(dx, dy), 1f));
         }
+    }
+
+    private static void BlitRowFromStripPath(Image<Rgba32> destSheet, string stripPath, int rowIndex, int requiredFrames)
+    {
+        using var strip = Image.Load<Rgba32>(stripPath);
+        BlitRowFromStrip(destSheet, strip, rowIndex, requiredFrames);
     }
 
     private static (int x, int y) GetFrameOrigin(int index, int cols, int sourceFrameSize)
@@ -243,7 +238,7 @@ public static class PlayerSpriteSheetBuilder
         return tex;
     }
 
-    private static string? PickFirstExisting(string folder, params string[] fileNames)
+    private static string? PickFirstExisting(string folder, bool allowAnyPngFallback, params string[] fileNames)
     {
         foreach (var name in fileNames)
         {
@@ -252,6 +247,11 @@ public static class PlayerSpriteSheetBuilder
             {
                 return path;
             }
+        }
+
+        if (!allowAnyPngFallback)
+        {
+            return null;
         }
 
         // Fallback: any PNG.
@@ -264,6 +264,11 @@ public static class PlayerSpriteSheetBuilder
         {
             return null;
         }
+    }
+
+    private static string? PickFirstExisting(string folder, params string[] fileNames)
+    {
+        return PickFirstExisting(folder, allowAnyPngFallback: true, fileNames);
     }
 
     private static List<string> PickNumberedFrames(string folder, string prefix)
@@ -308,5 +313,11 @@ public static class PlayerSpriteSheetBuilder
         {
             return new List<string>();
         }
+    }
+
+    private static string? PickFirstNumbered(string folder, string prefix)
+    {
+        var frames = PickNumberedFrames(folder, prefix);
+        return frames.Count > 0 ? frames[0] : null;
     }
 }

@@ -47,7 +47,9 @@ public sealed class Player : Entity
 
     private const int SheetFrameSize = 32;
     private const int SheetColumns = 6;
-    private const int SheetRows = 5;
+
+    private readonly bool _hasSheetClips;
+    private readonly int _sheetRows;
 
     private const string ClipIdle = "idle";
     private const string ClipWalk = "walk";
@@ -63,10 +65,17 @@ public sealed class Player : Entity
         _bulletFactory = bulletFactory;
         Animator = new SpriteAnimator();
 
-        if (LooksLikePlayerSheet(texture))
+        if (TryGetPlayerSheetLayout(texture, out var rows))
         {
-            AddPlayerSheetClips();
+            _hasSheetClips = true;
+            _sheetRows = rows;
+            AddPlayerSheetClips(rows);
             Animator.Play(ClipIdle);
+        }
+        else
+        {
+            _hasSheetClips = false;
+            _sheetRows = 0;
         }
 
         _state = PlayerState.Idle;
@@ -77,6 +86,10 @@ public sealed class Player : Entity
 
     public int Health => _health;
     public int MaxHitPoints => MaxHealth;
+
+    public string DebugState => _state.ToString();
+    public string DebugClip => Animator?.CurrentClipName ?? string.Empty;
+    public bool DebugIsGrounded => _isGrounded;
 
     public override Rectangle BoundingBox
     {
@@ -334,7 +347,7 @@ public sealed class Player : Entity
         // Shoot state persists until its animation finishes.
         if (_state == PlayerState.Shoot)
         {
-            if (Animator == null || !LooksLikePlayerSheet(Texture) || Animator.IsFinished)
+            if (Animator == null || !_hasSheetClips || Animator.IsFinished)
             {
                 if (airborne)
                 {
@@ -364,7 +377,7 @@ public sealed class Player : Entity
 
     private void UpdateAnimation()
     {
-        if (Animator == null || !LooksLikePlayerSheet(Texture))
+        if (Animator == null || !_hasSheetClips)
         {
             return;
         }
@@ -398,7 +411,7 @@ public sealed class Player : Entity
         _state = PlayerState.Dead;
         Velocity = Vector2.Zero;
 
-        if (Animator != null && LooksLikePlayerSheet(Texture))
+        if (Animator != null && _hasSheetClips)
         {
             Animator.Play(ClipDeath);
             Animator.Restart();
@@ -411,47 +424,76 @@ public sealed class Player : Entity
         }
     }
 
-    private static bool LooksLikePlayerSheet(Texture2D texture)
+    private static bool TryGetPlayerSheetLayout(Texture2D texture, out int rows)
     {
-        return texture.Width == SheetFrameSize * SheetColumns && texture.Height == SheetFrameSize * SheetRows;
+        rows = 0;
+
+        if (texture == null)
+        {
+            return false;
+        }
+
+        // Require aligned frame grid.
+        if (texture.Width % SheetFrameSize != 0 || texture.Height % SheetFrameSize != 0)
+        {
+            return false;
+        }
+
+        var cols = texture.Width / SheetFrameSize;
+        rows = texture.Height / SheetFrameSize;
+
+        // At least the columns we expect and at least 4 rows (idle/locomotion/shoot/death).
+        if (cols < SheetColumns || rows < 4)
+        {
+            rows = 0;
+            return false;
+        }
+
+        return true;
     }
 
-    private void AddPlayerSheetClips()
+    private void AddPlayerSheetClips(int rows)
     {
-        // Sheet layout (each frame is 32x32):
-        // Row 0: Idle  (4 frames, cols 0-3)
-        // Row 1: Walk/Run (6 frames, cols 0-5)
-        // Row 2: Jump (6 frames, cols 0-5)
-        // Row 3: Shoot (4 frames, cols 0-3)
-        // Row 4: Death (6 frames, cols 0-5)
+        // Supported layouts (each frame is 32x32):
+        // - v5: 6x5 => Idle, Walk/Run, Jump, Shoot, Death
+        // - v4: 6x4 => Idle, Run, Shoot, Death (Jump will reuse locomotion frames)
+        var hasJumpRow = rows >= 5;
+
+        // Row indices depend on layout.
+        var idleRow = 0;
+        var locomotionRow = 1;
+        var jumpRow = hasJumpRow ? 2 : locomotionRow;
+        var shootRow = hasJumpRow ? 3 : 2;
+        var deathRow = hasJumpRow ? 4 : 3;
+
         var idleFrames = new List<Rectangle>(4);
         for (var i = 0; i < 4; i++)
         {
-            idleFrames.Add(new Rectangle(i * SheetFrameSize, 0 * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+            idleFrames.Add(new Rectangle(i * SheetFrameSize, idleRow * SheetFrameSize, SheetFrameSize, SheetFrameSize));
         }
 
         var locomotionFrames = new List<Rectangle>(6);
         for (var i = 0; i < 6; i++)
         {
-            locomotionFrames.Add(new Rectangle(i * SheetFrameSize, 1 * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+            locomotionFrames.Add(new Rectangle(i * SheetFrameSize, locomotionRow * SheetFrameSize, SheetFrameSize, SheetFrameSize));
         }
 
         var jumpFrames = new List<Rectangle>(6);
         for (var i = 0; i < 6; i++)
         {
-            jumpFrames.Add(new Rectangle(i * SheetFrameSize, 2 * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+            jumpFrames.Add(new Rectangle(i * SheetFrameSize, jumpRow * SheetFrameSize, SheetFrameSize, SheetFrameSize));
         }
 
         var shootFrames = new List<Rectangle>(4);
         for (var i = 0; i < 4; i++)
         {
-            shootFrames.Add(new Rectangle(i * SheetFrameSize, 3 * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+            shootFrames.Add(new Rectangle(i * SheetFrameSize, shootRow * SheetFrameSize, SheetFrameSize, SheetFrameSize));
         }
 
         var deathFrames = new List<Rectangle>(6);
         for (var i = 0; i < 6; i++)
         {
-            deathFrames.Add(new Rectangle(i * SheetFrameSize, 4 * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+            deathFrames.Add(new Rectangle(i * SheetFrameSize, deathRow * SheetFrameSize, SheetFrameSize, SheetFrameSize));
         }
 
         Animator!.AddClip(new AnimationClip(ClipIdle, idleFrames, framesPerSecond: 8f, isLooping: true));

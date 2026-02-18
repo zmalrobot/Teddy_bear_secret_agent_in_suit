@@ -181,6 +181,15 @@ public sealed class PlayingState : IGameState
             }
 
             _hud.Draw(spriteBatch, _world.Player, _lives, levelName, progressPercent, pauseHint);
+
+            if (_context.Settings.ShowFps && _hudFont != null)
+            {
+                var p = _world.Player;
+                var f = p.Animator?.CurrentFrame ?? Rectangle.Empty;
+                var debug = $"Player: {p.DebugState} | Clip: {p.DebugClip} | Grounded: {(p.DebugIsGrounded ? "Y" : "N")} | Tex: {p.Texture.Width}x{p.Texture.Height} | Frame: {f.X},{f.Y},{f.Width},{f.Height}";
+                _hudFont.DrawString(spriteBatch, debug, new Vector2(18f, 18f), Color.LightGray, 2);
+            }
+
             spriteBatch.End();
         }
     }
