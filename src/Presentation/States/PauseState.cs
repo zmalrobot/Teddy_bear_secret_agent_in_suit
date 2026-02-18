@@ -95,7 +95,7 @@ public sealed class PauseState : IGameState
                     break;
                 case 1:
                     {
-                        var ok = LevelCatalog.TrySetLevelAvaiable(_level, true);
+                        var ok = LevelCatalog.TrySetCurrentLevel(_level);
                         _statusText = ok ? "Saved" : "Save failed";
                         _statusTimeRemaining = 1.5;
                         break;

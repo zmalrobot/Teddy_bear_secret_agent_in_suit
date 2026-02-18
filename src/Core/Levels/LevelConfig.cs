@@ -21,6 +21,8 @@ public sealed class LevelConfig
     // NOTE: The name is intentionally spelled to match the requested JSON schema.
     public bool LevelAvaiable { get; set; } = false;
 
+    public bool LevelCurrent { get; set; } = false;
+
     [JsonIgnore]
     public string? SourceFilePath { get; set; }
 }

@@ -64,6 +64,12 @@ public static class LevelCatalog
         return levels.Count > 0 ? levels[0] : null;
     }
 
+    public static LevelConfig? GetCurrentLevelOrNull()
+    {
+        var levels = LoadAllLevels();
+        return levels.FirstOrDefault(l => l.LevelCurrent);
+    }
+
     private static LevelConfig? TryLoad(string filePath)
     {
         try
@@ -144,5 +150,121 @@ public static class LevelCatalog
         {
             return false;
         }
+    }
+
+    public static bool TrySetCurrentLevel(LevelConfig? currentLevel)
+    {
+        if (currentLevel == null)
+        {
+            return false;
+        }
+
+        var levelsRoot = FileContentLocator.TryGetLevelsRoot();
+        if (levelsRoot == null)
+        {
+            return false;
+        }
+
+        string[] files;
+        try
+        {
+            files = Directory.GetFiles(levelsRoot, "*.json", SearchOption.TopDirectoryOnly);
+        }
+        catch
+        {
+            return false;
+        }
+
+        var currentPath = currentLevel.SourceFilePath;
+        if (string.IsNullOrWhiteSpace(currentPath))
+        {
+            return false;
+        }
+
+        var allOk = true;
+        foreach (var path in files)
+        {
+            try
+            {
+                var node = JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
+                if (node == null)
+                {
+                    allOk = false;
+                    continue;
+                }
+
+                var isCurrent = string.Equals(Path.GetFullPath(path), Path.GetFullPath(currentPath), StringComparison.OrdinalIgnoreCase);
+                node["LevelCurrent"] = isCurrent;
+
+                if (isCurrent)
+                {
+                    node["LevelAvaiable"] = true;
+                }
+
+                var output = node.ToJsonString(new JsonSerializerOptions
+                {
+                    WriteIndented = true
+                });
+
+                File.WriteAllText(path, output);
+            }
+            catch
+            {
+                allOk = false;
+            }
+        }
+
+        // Update in-memory flags for the provided level.
+        currentLevel.LevelCurrent = true;
+        currentLevel.LevelAvaiable = true;
+        return allOk;
+    }
+
+    public static bool TryClearCurrentLevel()
+    {
+        var levelsRoot = FileContentLocator.TryGetLevelsRoot();
+        if (levelsRoot == null)
+        {
+            return false;
+        }
+
+        string[] files;
+        try
+        {
+            files = Directory.GetFiles(levelsRoot, "*.json", SearchOption.TopDirectoryOnly);
+        }
+        catch
+        {
+            return false;
+        }
+
+        var allOk = true;
+        foreach (var path in files)
+        {
+            try
+            {
+                var node = JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
+                if (node == null)
+                {
+                    allOk = false;
+                    continue;
+                }
+
+                node["LevelCurrent"] = false;
+
+                var output = node.ToJsonString(new JsonSerializerOptions
+                {
+                    WriteIndented = true
+                });
+
+                File.WriteAllText(path, output);
+            }
+            catch
+            {
+                allOk = false;
+            }
+        }
+
+        return allOk;
     }
 }

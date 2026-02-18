@@ -15,10 +15,12 @@ public sealed class IntroMenuState : IGameState
     private ParallaxBackground? _background;
     private PixelFont? _font;
     private int _selectedIndex;
+    private LevelConfig? _continueLevel;
 
     private static readonly string[] Options =
     {
-        "Start Game",
+        "Continue",
+        "Start New Game",
         "Level Select",
         "Options",
         "Exit"
@@ -34,6 +36,8 @@ public sealed class IntroMenuState : IGameState
     {
         _font = new PixelFont(_context.GraphicsDevice);
         _selectedIndex = 0;
+
+        _continueLevel = GetContinueLevelOrNull();
 
         TryPlayMainMenuMusic();
 
@@ -53,6 +57,7 @@ public sealed class IntroMenuState : IGameState
 
         _font?.Dispose();
         _font = null;
+        _continueLevel = null;
     }
 
     public void Update(GameTime gameTime)
@@ -72,15 +77,22 @@ public sealed class IntroMenuState : IGameState
             switch (_selectedIndex)
             {
                 case 0:
-                    _stateManager.Change(new PlayingState(_context, _stateManager, GetDefaultLevel()));
+                    if (_continueLevel != null)
+                    {
+                        _stateManager.Change(new PlayingState(_context, _stateManager, _continueLevel));
+                    }
                     break;
                 case 1:
-                    _stateManager.Change(new LevelSelectState(_context, _stateManager));
+                    LevelCatalog.TryClearCurrentLevel();
+                    _stateManager.Change(new PlayingState(_context, _stateManager, GetDefaultLevel()));
                     break;
                 case 2:
-                    _stateManager.Change(new OptionsState(_context, _stateManager));
+                    _stateManager.Change(new LevelSelectState(_context, _stateManager));
                     break;
                 case 3:
+                    _stateManager.Change(new OptionsState(_context, _stateManager));
+                    break;
+                case 4:
                     _context.ExitGame();
                     break;
             }
@@ -125,7 +137,15 @@ public sealed class IntroMenuState : IGameState
         {
             var option = Options[i];
             var scale = 3;
-            var color = i == _selectedIndex ? Color.Yellow : Color.White;
+            var isEnabled = true;
+            if (i == 0)
+            {
+                isEnabled = _continueLevel != null;
+            }
+
+            var color = isEnabled
+                ? (i == _selectedIndex ? Color.Yellow : Color.White)
+                : (i == _selectedIndex ? Color.DarkGray : Color.Gray);
             var size = _font.MeasureString(option, scale);
             var pos = new Vector2((viewport.Width - size.X) / 2f, baseY + i * 52f);
             _font.DrawString(spriteBatch, option, pos, color, scale);
@@ -137,6 +157,23 @@ public sealed class IntroMenuState : IGameState
     private LevelConfig? GetDefaultLevel()
     {
         return LevelCatalog.GetFirstLevelOrNull();
+    }
+
+    private LevelConfig? GetContinueLevelOrNull()
+    {
+        var current = LevelCatalog.GetCurrentLevelOrNull();
+        if (current == null)
+        {
+            return null;
+        }
+
+        // If the current level is the first one, Continue should be disabled.
+        if (current.LevelOrder <= 1)
+        {
+            return null;
+        }
+
+        return current;
     }
 
     private void TryPlayMainMenuMusic()
