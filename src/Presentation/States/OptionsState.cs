@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using BlipBlopClone.Core.Localization;
 using BlipBlopClone.Content;
+using BlipBlopClone.Core.Player;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -147,6 +148,7 @@ public sealed class OptionsState : IGameState
 
         if (_context.InputService.IsMenuBackPressed())
         {
+            PlayerProgressCatalog.TrySaveSettings(_context.Settings);
             _stateManager.Change(new IntroMenuState(_context, _stateManager));
         }
     }
@@ -179,6 +181,7 @@ public sealed class OptionsState : IGameState
             {
                 _context.Localization.TrySetLanguage(locale);
                 _context.Window.Title = _context.Localization.T("game.title", _context.Window.Title);
+                _context.Settings.Locale = locale;
             }
 
             _languages = _context.Localization.GetLanguagesOrderedByName().ToArray();
@@ -336,6 +339,7 @@ public sealed class OptionsState : IGameState
                 break;
 
             case Option.Back:
+                PlayerProgressCatalog.TrySaveSettings(_context.Settings);
                 _stateManager.Change(new IntroMenuState(_context, _stateManager));
                 break;
         }

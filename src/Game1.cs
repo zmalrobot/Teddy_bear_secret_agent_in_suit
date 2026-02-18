@@ -11,6 +11,7 @@ using BlipBlopClone.Presentation.UI;
 using BlipBlopClone.Services.Audio;
 using BlipBlopClone.Core.Localization;
 using BlipBlopClone.Core.Levels;
+using BlipBlopClone.Core.Player;
 
 namespace BlipBlopClone;
 
@@ -36,6 +37,9 @@ public class Game1 : Game
     public Game1()
     {
         _settings = new GameSettings();
+
+        // Load persisted settings as early as possible (affects adapter selection and startup defaults).
+        _ = PlayerProgressCatalog.TryLoadSettingsInto(_settings);
 
         _graphics = new GraphicsDeviceManager(this)
         {
@@ -85,10 +89,24 @@ public class Game1 : Game
         _camera ??= new Camera2D(GraphicsDevice.Viewport);
 
         _localization.LoadStartup();
+
+        // If a locale was persisted in player.json, apply it now.
+        if (!string.IsNullOrWhiteSpace(_settings.Locale) && !_settings.Locale.Equals(_localization.Locale, System.StringComparison.OrdinalIgnoreCase))
+        {
+            _localization.TrySetLanguage(_settings.Locale);
+        }
+
         Window.Title = _localization.T("game.title", "Kill the brainrot");
 
         // Ensure player progress is loaded/created before any state relies on it.
         _ = LevelCatalog.LoadAllLevels();
+
+        // Apply persisted video settings.
+        _graphics.PreferredBackBufferWidth = _settings.Resolution.X;
+        _graphics.PreferredBackBufferHeight = _settings.Resolution.Y;
+        _graphics.IsFullScreen = _settings.WindowMode == WindowMode.Fullscreen;
+        Window.IsBorderless = _settings.WindowMode == WindowMode.FullscreenWindow;
+        _graphics.ApplyChanges();
 
         _soundManager.SetVolumes(_settings.MasterVolume, _settings.MusicVolume);
         _soundManager.Enabled = _settings.AudioEnabled;
@@ -129,7 +147,12 @@ public class Game1 : Game
             }
 
             _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
-            _debugFont.DrawString(_spriteBatch, _context?.Localization.F("hud.fps", _fps) ?? $"FPS: {_fps}", new Vector2(10f, 10f), Color.LimeGreen, 2);
+            var text = _context?.Localization.F("hud.fps", _fps) ?? $"FPS: {_fps}";
+            var size = _debugFont.MeasureString(text, 2);
+            var viewport = GraphicsDevice.Viewport;
+            var margin = 18f;
+            var pos = new Vector2(viewport.Width - size.X - margin, viewport.Height - size.Y - margin);
+            _debugFont.DrawString(_spriteBatch, text, pos, Color.Black, 2);
             _spriteBatch.End();
         }
 

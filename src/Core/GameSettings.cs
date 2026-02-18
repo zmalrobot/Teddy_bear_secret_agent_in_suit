@@ -20,6 +20,8 @@ public sealed class GameSettings
 {
     public PlayerCharacter PlayerCharacter { get; set; } = PlayerCharacter.Biker;
 
+    public string Locale { get; set; } = "en_EN";
+
     public Point Resolution { get; set; } = new(1280, 720);
 
     public WindowMode WindowMode { get; set; } = WindowMode.Windowed;

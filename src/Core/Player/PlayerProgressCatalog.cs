@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using BlipBlopClone.Core.Levels;
+using Microsoft.Xna.Framework;
+using BlipBlopClone.Core;
 
 namespace BlipBlopClone.Core.Player;
 
@@ -18,6 +20,46 @@ public static class PlayerProgressCatalog
     };
 
     public static PlayerProgress Current { get; private set; } = new();
+
+    public static bool TryLoadSettingsInto(GameSettings settings)
+    {
+        try
+        {
+            var loaded = TryLoadFromDisk();
+            if (loaded?.Settings == null)
+            {
+                return false;
+            }
+
+            CopySettings(loaded.Settings, settings);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool TrySaveSettings(GameSettings settings)
+    {
+        try
+        {
+            // Ensure Current is populated so we don't wipe out existing progress.
+            var loaded = TryLoadFromDisk();
+            if (loaded != null)
+            {
+                Current = loaded;
+            }
+
+            Current.Settings ??= new GameSettings();
+            CopySettings(settings, Current.Settings);
+            return SaveCurrent();
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     public static bool SaveCurrent()
     {
@@ -152,6 +194,9 @@ public static class PlayerProgressCatalog
         progress.LifePoints = progress.LifePoints <= 0 ? 5 : progress.LifePoints;
         progress.Lives = progress.Lives < 0 ? 0 : progress.Lives;
 
+        progress.Settings ??= new GameSettings();
+        NormalizeSettings(progress.Settings);
+
         var orderedLevels = levels.OrderBy(l => l.LevelOrder).ToArray();
         if (orderedLevels.Length == 0)
         {
@@ -205,6 +250,49 @@ public static class PlayerProgressCatalog
         }
 
         return progress;
+    }
+
+    private static void NormalizeSettings(GameSettings settings)
+    {
+        settings.MasterVolume = Clamp01(settings.MasterVolume);
+        settings.MusicVolume = Clamp01(settings.MusicVolume);
+        if (settings.PreferredAdapterIndex < 0)
+        {
+            settings.PreferredAdapterIndex = 0;
+        }
+
+        // Basic resolution sanity.
+        if (settings.Resolution.X < 640 || settings.Resolution.Y < 360)
+        {
+            settings.Resolution = new Point(1280, 720);
+        }
+
+        if (string.IsNullOrWhiteSpace(settings.Locale))
+        {
+            settings.Locale = "en_EN";
+        }
+    }
+
+    private static float Clamp01(float v)
+    {
+        if (v < 0f) return 0f;
+        if (v > 1f) return 1f;
+        return v;
+    }
+
+    private static void CopySettings(GameSettings source, GameSettings dest)
+    {
+        dest.PlayerCharacter = source.PlayerCharacter;
+        dest.Locale = source.Locale;
+        dest.Resolution = source.Resolution;
+        dest.WindowMode = source.WindowMode;
+        dest.PreferredAdapterIndex = source.PreferredAdapterIndex;
+        dest.AudioEnabled = source.AudioEnabled;
+        dest.MasterVolume = source.MasterVolume;
+        dest.MusicVolume = source.MusicVolume;
+        dest.ShowFps = source.ShowFps;
+
+        NormalizeSettings(dest);
     }
 
     private static PlayerProgress? TryLoadFromDisk()
