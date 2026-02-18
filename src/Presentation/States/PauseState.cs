@@ -2,6 +2,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Core;
 using BlipBlopClone.Core.States;
+using BlipBlopClone.Presentation.UI;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -13,7 +14,16 @@ public sealed class PauseState : IGameState
     private readonly GameContext _context;
     private readonly GameStateManager _stateManager;
     private Texture2D? _overlayTexture;
-    private SpriteFont? _font;
+    private PixelFont? _font;
+    private int _selectedIndex;
+    private bool _suppressInputOnce;
+
+    private static readonly string[] Options =
+    {
+        "Resume",
+        "Main Menu",
+        "Quit"
+    };
 
     public PauseState(GameContext context, GameStateManager stateManager)
     {
@@ -25,17 +35,59 @@ public sealed class PauseState : IGameState
     {
         _overlayTexture = new Texture2D(_context.GraphicsDevice, 1, 1);
         _overlayTexture.SetData(new[] { new Color(0, 0, 0, 200) });
-        _font = SafeLoadFont("Fonts/Default");
+        _font = new PixelFont(_context.GraphicsDevice);
+        _selectedIndex = 0;
+        _suppressInputOnce = true;
     }
 
     public void OnExit()
     {
         _overlayTexture?.Dispose();
+        _overlayTexture = null;
+
+        _font?.Dispose();
+        _font = null;
     }
 
     public void Update(GameTime gameTime)
     {
-        if (_context.InputService.IsPausePressed())
+        if (_suppressInputOnce)
+        {
+            // Avoid immediately closing the pause menu from the same ESC keypress that opened it.
+            _suppressInputOnce = false;
+            return;
+        }
+
+        if (_context.InputService.IsMenuUpPressed())
+        {
+            _selectedIndex = (_selectedIndex - 1 + Options.Length) % Options.Length;
+        }
+
+        if (_context.InputService.IsMenuDownPressed())
+        {
+            _selectedIndex = (_selectedIndex + 1) % Options.Length;
+        }
+
+        if (_context.InputService.IsMenuSelectPressed())
+        {
+            switch (_selectedIndex)
+            {
+                case 0:
+                    _stateManager.Pop();
+                    break;
+                case 1:
+                    // Remove pause, then replace gameplay with the intro menu.
+                    _stateManager.Pop();
+                    _stateManager.Change(new IntroMenuState(_context, _stateManager));
+                    break;
+                case 2:
+                    _context.ExitGame();
+                    break;
+            }
+        }
+
+        // ESC resumes (or acts as "back").
+        if (_context.InputService.IsMenuBackPressed())
         {
             _stateManager.Pop();
         }
@@ -49,27 +101,27 @@ public sealed class PauseState : IGameState
 
         if (_font != null)
         {
-            var pauseText = "Paused";
-            var resumeText = "Press ESC to resume";
-            var pauseSize = _font.MeasureString(pauseText);
-            var resumeSize = _font.MeasureString(resumeText);
-            var center = new Vector2(_context.GraphicsDevice.Viewport.Width / 2f, _context.GraphicsDevice.Viewport.Height / 2f);
-            spriteBatch.DrawString(_font, pauseText, center - pauseSize * 0.5f - new Vector2(0f, 20f), Color.White);
-            spriteBatch.DrawString(_font, resumeText, center - resumeSize * 0.5f + new Vector2(0f, 20f), Color.LightGray);
+            var viewport = _context.GraphicsDevice.Viewport;
+            var title = "Paused";
+            var titleScale = 4;
+            var titleSize = _font.MeasureString(title, titleScale);
+            _font.DrawString(spriteBatch, title, new Vector2((viewport.Width - titleSize.X) / 2f, 120f), Color.White, titleScale);
+
+            var hint = "UP/DOWN + ENTER  |  ESC RESUME";
+            _font.DrawString(spriteBatch, hint, new Vector2(18f, viewport.Height - 40f), Color.LightGray, 2);
+
+            var baseY = 260f;
+            for (var i = 0; i < Options.Length; i++)
+            {
+                var option = Options[i];
+                var scale = 3;
+                var color = i == _selectedIndex ? Color.Yellow : Color.White;
+                var size = _font.MeasureString(option, scale);
+                var pos = new Vector2((viewport.Width - size.X) / 2f, baseY + i * 52f);
+                _font.DrawString(spriteBatch, option, pos, color, scale);
+            }
         }
 
         spriteBatch.End();
-    }
-
-    private SpriteFont? SafeLoadFont(string assetName)
-    {
-        try
-        {
-            return _context.Content.Load<SpriteFont>(assetName);
-        }
-        catch
-        {
-            return null;
-        }
     }
 }
