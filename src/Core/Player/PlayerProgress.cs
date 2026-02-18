@@ -12,6 +12,25 @@ public sealed class PlayerProgress
     public GameSettings? Settings { get; set; }
 
     public List<PlayerLevelProgress> Levels { get; set; } = new();
+
+    public List<PlayerGunConfig> Guns { get; set; } = new();
+}
+
+public sealed class PlayerGunConfig
+{
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Path relative to the Content root (e.g. "Player/Guns/1_1.png").
+    /// </summary>
+    public string Path { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Seconds between shots (e.g. 0.2 = 5 shots/sec).
+    /// </summary>
+    public float FireRate { get; set; } = 0.2f;
+
+    public bool Enabled { get; set; } = true;
 }
 
 public sealed class PlayerLevelProgress

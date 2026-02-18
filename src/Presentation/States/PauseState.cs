@@ -27,7 +27,7 @@ public sealed class PauseState : IGameState
     private bool _suppressInputOnce;
     private string? _statusText;
     private const int OptionCount = 5;
-    private string[] _gunFiles = System.Array.Empty<string>();
+    private PlayerGunConfig[] _guns = System.Array.Empty<PlayerGunConfig>();
     private int _gunIndex;
 
     private enum SaveFeedbackPhase
@@ -62,13 +62,13 @@ public sealed class PauseState : IGameState
         _suppressInputOnce = true;
         _statusText = null;
 
-        _gunFiles = PlayerEquipmentCatalog.GetAvailableGunFiles().ToArray();
-        _gunIndex = GetInitialGunIndex(_gunFiles, _context.Settings.PlayerGun);
+        _guns = PlayerEquipmentCatalog.GetConfiguredGuns(enabledOnly: true).ToArray();
+        _gunIndex = GetInitialGunIndex(_guns, _context.Settings.PlayerGun);
 
         // If nothing selected yet but guns exist, pick the first one so the label isn't empty.
-        if (_gunFiles.Length > 0 && string.IsNullOrWhiteSpace(_context.Settings.PlayerGun))
+        if (_guns.Length > 0 && string.IsNullOrWhiteSpace(_context.Settings.PlayerGun))
         {
-            _context.Settings.PlayerGun = _gunFiles[_gunIndex];
+            _context.Settings.PlayerGun = _guns[_gunIndex].Path;
             PlayerProgressCatalog.TrySaveSettings(_context.Settings);
         }
     }
@@ -309,33 +309,39 @@ public sealed class PauseState : IGameState
     private string FormatGunLine()
     {
         var label = _context.Localization.T("pause.gun", "Gun");
-        var gun = _context.Settings.PlayerGun;
-        if (string.IsNullOrWhiteSpace(gun))
+        var selectedPath = _context.Settings.PlayerGun;
+        if (string.IsNullOrWhiteSpace(selectedPath))
         {
             return $"{label}: -";
         }
 
-        var name = System.IO.Path.GetFileNameWithoutExtension(gun) ?? gun;
-        return $"{label}: {name}";
+        if (PlayerEquipmentCatalog.TryGetGunByPath(selectedPath, out var gun) && gun != null)
+        {
+            return $"{label}: {gun.Name}";
+        }
+
+        // If settings reference a gun that is no longer enabled, show a fallback label.
+        var fallback = System.IO.Path.GetFileNameWithoutExtension(selectedPath) ?? selectedPath;
+        return $"{label}: {fallback}";
     }
 
     private void CycleGun()
     {
-        if (_gunFiles.Length == 0)
+        if (_guns.Length == 0)
         {
             _statusText = _context.Localization.T("pause.noGuns", "No guns found");
             return;
         }
 
-        _gunIndex = (_gunIndex + 1) % _gunFiles.Length;
-        _context.Settings.PlayerGun = _gunFiles[_gunIndex];
+        _gunIndex = (_gunIndex + 1) % _guns.Length;
+        _context.Settings.PlayerGun = _guns[_gunIndex].Path;
         PlayerProgressCatalog.TrySaveSettings(_context.Settings);
         _statusText = null;
     }
 
-    private static int GetInitialGunIndex(string[] gunFiles, string? selected)
+    private static int GetInitialGunIndex(PlayerGunConfig[] guns, string? selected)
     {
-        if (gunFiles.Length == 0)
+        if (guns.Length == 0)
         {
             return 0;
         }
@@ -345,9 +351,9 @@ public sealed class PauseState : IGameState
             return 0;
         }
 
-        for (var i = 0; i < gunFiles.Length; i++)
+        for (var i = 0; i < guns.Length; i++)
         {
-            if (string.Equals(gunFiles[i], selected, System.StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(guns[i].Path, selected, System.StringComparison.OrdinalIgnoreCase))
             {
                 return i;
             }

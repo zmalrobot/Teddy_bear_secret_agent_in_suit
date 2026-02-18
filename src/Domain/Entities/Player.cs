@@ -16,7 +16,7 @@ public sealed class Player : Entity
     private const float Friction = 2200f;
     private const float JumpStrength = 420f;
     private const float Gravity = 980f;
-    private const float FireInterval = 0.2f;
+    private const float DefaultFireIntervalSeconds = 0.2f;
     private const float FireBufferWindow = 0.12f;
     private const float RecoilImpulse = 90f;
     private const float GroundLevel = 620f;
@@ -32,6 +32,7 @@ public sealed class Player : Entity
     private float _rapidFireTimer;
     private float _knockbackTimer;
     private float _deathTimer;
+    private float _baseFireIntervalSeconds = DefaultFireIntervalSeconds;
 
     private PlayerState _state;
 
@@ -86,6 +87,16 @@ public sealed class Player : Entity
 
     public int Health => _health;
     public int MaxHitPoints => MaxHealth;
+
+    public void SetGunFireIntervalSeconds(float secondsBetweenShots)
+    {
+        if (secondsBetweenShots <= 0.01f)
+        {
+            secondsBetweenShots = DefaultFireIntervalSeconds;
+        }
+
+        _baseFireIntervalSeconds = MathHelper.Clamp(secondsBetweenShots, 0.05f, 2.0f);
+    }
 
     public Texture2D? HandTexture { get; set; }
     public Texture2D? GunTexture { get; set; }
@@ -321,7 +332,7 @@ public sealed class Player : Entity
 
     private void HandleShooting(float dt)
     {
-        var interval = _rapidFireTimer > 0f ? FireInterval * 0.5f : FireInterval;
+        var interval = _rapidFireTimer > 0f ? _baseFireIntervalSeconds * 0.5f : _baseFireIntervalSeconds;
 
         // Buffer new presses so shots come out as soon as cooldown clears.
         if (_input.IsFirePressed())

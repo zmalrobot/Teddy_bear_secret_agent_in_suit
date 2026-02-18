@@ -176,13 +176,12 @@ public sealed class PlayingState : IGameState
 
         var settings = _context.Settings;
 
-        // If no gun selected yet, pick a deterministic default.
-        if (string.IsNullOrWhiteSpace(settings.PlayerGun))
+        // If no gun selected yet (or selected gun is no longer enabled), pick a deterministic default.
+        if (string.IsNullOrWhiteSpace(settings.PlayerGun) || !PlayerEquipmentCatalog.TryGetGunByPath(settings.PlayerGun, out _))
         {
-            var def = PlayerEquipmentCatalog.TryGetDefaultGunFile();
-            if (!string.IsNullOrWhiteSpace(def))
+            if (PlayerEquipmentCatalog.TryGetDefaultGun(out var defGun) && defGun != null)
             {
-                settings.PlayerGun = def;
+                settings.PlayerGun = defGun.Path;
                 PlayerProgressCatalog.TrySaveSettings(settings);
             }
         }
@@ -203,6 +202,16 @@ public sealed class PlayingState : IGameState
         if (!string.IsNullOrWhiteSpace(desiredGun))
         {
             PlayerEquipmentCatalog.TryLoadGunTexture(_context.GraphicsDevice, desiredGun, out _playerGunTexture);
+        }
+
+        // Apply fire rate from selected gun config.
+        if (PlayerEquipmentCatalog.TryGetGunByPath(desiredGun, out var gun) && gun != null)
+        {
+            _player.SetGunFireIntervalSeconds(gun.FireRate);
+        }
+        else
+        {
+            _player.SetGunFireIntervalSeconds(0f);
         }
 
         // Load matching hand texture based on gun prefix.

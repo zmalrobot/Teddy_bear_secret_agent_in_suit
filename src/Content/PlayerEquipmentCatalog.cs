@@ -4,61 +4,76 @@ using System.IO;
 using System.Linq;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Core;
+using BlipBlopClone.Core.Player;
 
 namespace BlipBlopClone.Content;
 
 public static class PlayerEquipmentCatalog
 {
-    public static IReadOnlyList<string> GetAvailableGunFiles()
+    public static IReadOnlyList<PlayerGunConfig> GetConfiguredGuns(bool enabledOnly = true)
     {
-        try
+        var guns = PlayerConfigCatalog.Guns ?? new List<PlayerGunConfig>();
+
+        IEnumerable<PlayerGunConfig> query = guns;
+        if (enabledOnly)
         {
-            var dir = FileContentLocator.TryResolveContentPath("Player/Guns");
-            if (dir == null || !Directory.Exists(dir))
+            query = query.Where(g => g.Enabled);
+        }
+
+        return query
+            .Where(g => !string.IsNullOrWhiteSpace(g.Path))
+            .Select(NormalizeGun)
+            .OrderBy(g => ExtractGunSortKeyFromPath(g.Path).primary)
+            .ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    public static bool TryGetDefaultGun(out PlayerGunConfig? gun)
+    {
+        var guns = GetConfiguredGuns(enabledOnly: true);
+        if (guns.Count == 0)
+        {
+            gun = null;
+            return false;
+        }
+
+        gun = guns[0];
+        return true;
+    }
+
+    public static bool TryGetGunByPath(string? path, out PlayerGunConfig? gun)
+    {
+        gun = null;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        var guns = GetConfiguredGuns(enabledOnly: true);
+        foreach (var g in guns)
+        {
+            if (string.Equals(g.Path, path, StringComparison.OrdinalIgnoreCase))
             {
-                return Array.Empty<string>();
+                gun = g;
+                return true;
             }
-
-            var files = Directory.GetFiles(dir, "*.png", SearchOption.TopDirectoryOnly)
-                .Select(Path.GetFileName)
-                .Where(f => !string.IsNullOrWhiteSpace(f))
-                .Cast<string>()
-                .OrderBy(ExtractGunSortKey)
-                .ThenBy(f => f, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-
-            return files;
         }
-        catch
-        {
-            return Array.Empty<string>();
-        }
+
+        return false;
     }
 
-    public static string? TryGetDefaultGunFile()
-    {
-        var guns = GetAvailableGunFiles();
-        return guns.Count > 0 ? guns[0] : null;
-    }
-
-    public static bool TryLoadGunTexture(GraphicsDevice graphicsDevice, string gunFileName, out Texture2D? texture)
+    public static bool TryLoadGunTexture(GraphicsDevice graphicsDevice, string gunPath, out Texture2D? texture)
     {
         texture = null;
 
-        if (graphicsDevice == null || string.IsNullOrWhiteSpace(gunFileName))
+        if (graphicsDevice == null || string.IsNullOrWhiteSpace(gunPath))
         {
             return false;
         }
 
         try
         {
-            var dir = FileContentLocator.TryResolveContentPath("Player/Guns");
-            if (dir == null)
-            {
-                return false;
-            }
-
-            var path = Path.Combine(dir, gunFileName);
+            var path = ResolveGunContentPath(gunPath);
             if (!File.Exists(path))
             {
                 return false;
@@ -119,15 +134,15 @@ public static class PlayerEquipmentCatalog
         }
     }
 
-    public static bool TryGetHandIndexFromGunFile(string gunFileName, out int handIndex)
+    public static bool TryGetHandIndexFromGunFile(string gunPath, out int handIndex)
     {
         handIndex = 0;
-        if (string.IsNullOrWhiteSpace(gunFileName))
+        if (string.IsNullOrWhiteSpace(gunPath))
         {
             return false;
         }
 
-        var name = Path.GetFileNameWithoutExtension(gunFileName);
+        var name = Path.GetFileNameWithoutExtension(gunPath);
         if (string.IsNullOrWhiteSpace(name))
         {
             return false;
@@ -142,14 +157,42 @@ public static class PlayerEquipmentCatalog
         return int.TryParse(parts[0], out handIndex) && handIndex > 0;
     }
 
-    private static (int primary, string rest) ExtractGunSortKey(string fileName)
+    private static (int primary, string rest) ExtractGunSortKeyFromPath(string path)
     {
         // Prefer numeric prefix ordering for names like 10_1.png, 2_1.png, etc.
-        if (TryGetHandIndexFromGunFile(fileName, out var n))
+        if (TryGetHandIndexFromGunFile(path, out var n))
         {
-            return (n, fileName);
+            return (n, path);
         }
 
-        return (int.MaxValue, fileName);
+        return (int.MaxValue, path);
+    }
+
+    private static PlayerGunConfig NormalizeGun(PlayerGunConfig gun)
+    {
+        gun.Name = string.IsNullOrWhiteSpace(gun.Name)
+            ? (Path.GetFileNameWithoutExtension(gun.Path) ?? gun.Path)
+            : gun.Name;
+
+        if (gun.FireRate <= 0.01f)
+        {
+            gun.FireRate = 0.2f;
+        }
+
+        return gun;
+    }
+
+    private static string ResolveGunContentPath(string configuredPath)
+    {
+        // Prefer paths relative to Content root, e.g. "Player/Guns/1_1.png".
+        var resolved = FileContentLocator.TryResolveContentPath(configuredPath);
+        if (!string.IsNullOrWhiteSpace(resolved))
+        {
+            return resolved;
+        }
+
+        // Back-compat: if a bare filename is provided, assume Player/Guns/<file>.
+        var fallback = FileContentLocator.TryResolveContentPath(Path.Combine("Player", "Guns", configuredPath));
+        return fallback ?? configuredPath;
     }
 }

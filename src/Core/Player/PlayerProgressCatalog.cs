@@ -194,6 +194,8 @@ public static class PlayerProgressCatalog
         progress.LifePoints = progress.LifePoints <= 0 ? 5 : progress.LifePoints;
         progress.Lives = progress.Lives < 0 ? 0 : progress.Lives;
 
+        progress.Guns ??= new List<PlayerGunConfig>();
+
         progress.Settings ??= new GameSettings();
         NormalizeSettings(progress.Settings);
 

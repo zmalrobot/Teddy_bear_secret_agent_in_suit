@@ -108,13 +108,26 @@ public static class FileContentLocator
 
     public static string? TryGetPlayerProgressPath(bool createDirectories = false)
     {
-        var root = TryGetPlayerRoot(createIfMissing: createDirectories);
-        if (root == null)
+        try
+        {
+            var baseDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(baseDir))
+            {
+                return null;
+            }
+
+            var dir = Path.Combine(baseDir, "KillTheBrainrot");
+            if (createDirectories)
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            return Path.Combine(dir, "player.json");
+        }
+        catch
         {
             return null;
         }
-
-        return Path.Combine(root, "player.json");
     }
 
     public static string? TryResolveContentPath(string relativeOrAbsolutePath)
