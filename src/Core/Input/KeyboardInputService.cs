@@ -42,6 +42,14 @@ public sealed class KeyboardInputService : IInputService
 
     public bool IsPausePressed() => IsNewKeyPress(Keys.Escape);
 
+    public bool IsMenuUpPressed() => IsNewKeyPress(Keys.Up) || IsNewKeyPress(Keys.W);
+
+    public bool IsMenuDownPressed() => IsNewKeyPress(Keys.Down) || IsNewKeyPress(Keys.S);
+
+    public bool IsMenuSelectPressed() => IsNewKeyPress(Keys.Enter) || IsNewKeyPress(Keys.Space) || IsFirePressed();
+
+    public bool IsMenuBackPressed() => IsNewKeyPress(Keys.Escape);
+
     private bool IsKeyDown(Keys key) => _currentKeyboard.IsKeyDown(key);
 
     private bool IsNewKeyPress(Keys key) => _currentKeyboard.IsKeyDown(key) && !_previousKeyboard.IsKeyDown(key);

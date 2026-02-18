@@ -22,7 +22,8 @@ public sealed class GameContext
         Camera2D camera,
         CollisionSystem collisionSystem,
         AnimationSystem animationSystem,
-        SoundManager soundManager)
+        SoundManager soundManager,
+        System.Action exitGame)
     {
         Content = content;
         GraphicsDevice = graphicsDevice;
@@ -32,6 +33,7 @@ public sealed class GameContext
         CollisionSystem = collisionSystem;
         AnimationSystem = animationSystem;
         SoundManager = soundManager;
+        ExitGame = exitGame;
     }
 
     public ContentManager Content { get; }
@@ -42,4 +44,5 @@ public sealed class GameContext
     public CollisionSystem CollisionSystem { get; }
     public AnimationSystem AnimationSystem { get; }
     public SoundManager SoundManager { get; }
+    public System.Action ExitGame { get; }
 }

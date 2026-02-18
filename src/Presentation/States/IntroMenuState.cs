@@ -1,0 +1,128 @@
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using BlipBlopClone.Core;
+using BlipBlopClone.Core.States;
+using BlipBlopClone.Presentation.UI;
+
+namespace BlipBlopClone.Presentation.States;
+
+public sealed class IntroMenuState : IGameState
+{
+    private readonly GameContext _context;
+    private readonly GameStateManager _stateManager;
+    private ParallaxBackground? _background;
+    private PixelFont? _font;
+    private int _selectedIndex;
+
+    private static readonly string[] Options =
+    {
+        "Start Game",
+        "Level Select",
+        "Exit"
+    };
+
+    public IntroMenuState(GameContext context, GameStateManager stateManager)
+    {
+        _context = context;
+        _stateManager = stateManager;
+    }
+
+    public void OnEnter()
+    {
+        _font = new PixelFont(_context.GraphicsDevice);
+        _selectedIndex = 0;
+
+        _background?.Dispose();
+        _background = null;
+
+        if (RandomBackgroundAssembler.TryBuild(_context.GraphicsDevice, out var bg))
+        {
+            _background = bg;
+        }
+    }
+
+    public void OnExit()
+    {
+        _background?.Dispose();
+        _background = null;
+
+        _font?.Dispose();
+        _font = null;
+    }
+
+    public void Update(GameTime gameTime)
+    {
+        if (_context.InputService.IsMenuUpPressed())
+        {
+            _selectedIndex = (_selectedIndex - 1 + Options.Length) % Options.Length;
+        }
+
+        if (_context.InputService.IsMenuDownPressed())
+        {
+            _selectedIndex = (_selectedIndex + 1) % Options.Length;
+        }
+
+        if (_context.InputService.IsMenuSelectPressed())
+        {
+            switch (_selectedIndex)
+            {
+                case 0:
+                    _stateManager.Change(new PlayingState(_context, _stateManager, startAtLevel: 1));
+                    break;
+                case 1:
+                    _stateManager.Change(new LevelSelectState(_context, _stateManager));
+                    break;
+                case 2:
+                    _context.ExitGame();
+                    break;
+            }
+        }
+
+        if (_context.InputService.IsMenuBackPressed())
+        {
+            _context.ExitGame();
+        }
+    }
+
+    public void Draw(GameTime gameTime)
+    {
+        var spriteBatch = _context.SpriteBatch;
+
+        if (_background != null)
+        {
+            spriteBatch.Begin(samplerState: SamplerState.PointClamp);
+            _background.Draw(spriteBatch, _context.Camera.Position);
+            spriteBatch.End();
+        }
+
+        if (_font == null)
+        {
+            return;
+        }
+
+        spriteBatch.Begin(samplerState: SamplerState.PointClamp);
+
+        var viewport = _context.GraphicsDevice.Viewport;
+        var title = "Kill the brainrot";
+        var titleScale = 4;
+        var titleSize = _font.MeasureString(title, titleScale);
+        var titlePos = new Vector2((viewport.Width - titleSize.X) / 2f, 90f);
+        _font.DrawString(spriteBatch, title, titlePos, Color.White, titleScale);
+
+        var hint = "UP/DOWN + ENTER";
+        _font.DrawString(spriteBatch, hint, new Vector2(18f, viewport.Height - 40f), Color.LightGray, 2);
+
+        var baseY = 260f;
+        for (var i = 0; i < Options.Length; i++)
+        {
+            var option = Options[i];
+            var scale = 3;
+            var color = i == _selectedIndex ? Color.Yellow : Color.White;
+            var size = _font.MeasureString(option, scale);
+            var pos = new Vector2((viewport.Width - size.X) / 2f, baseY + i * 52f);
+            _font.DrawString(spriteBatch, option, pos, color, scale);
+        }
+
+        spriteBatch.End();
+    }
+}

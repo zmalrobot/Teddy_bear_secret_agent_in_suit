@@ -53,8 +53,8 @@ public class Game1 : Game
     {
         _spriteBatch = new SpriteBatch(GraphicsDevice);
         _camera ??= new Camera2D(GraphicsDevice.Viewport);
-        _context = new GameContext(Content, GraphicsDevice, _spriteBatch, _inputService, _camera, _collisionSystem, _animationSystem, _soundManager);
-        _stateManager.Push(new PlayingState(_context, _stateManager));
+        _context = new GameContext(Content, GraphicsDevice, _spriteBatch, _inputService, _camera, _collisionSystem, _animationSystem, _soundManager, Exit);
+        _stateManager.Push(new IntroMenuState(_context, _stateManager));
     }
 
     protected override void Update(GameTime gameTime)

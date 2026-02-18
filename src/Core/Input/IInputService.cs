@@ -10,4 +10,8 @@ public interface IInputService
     bool IsFireDown();
     bool IsFirePressed();
     bool IsPausePressed();
+    bool IsMenuUpPressed();
+    bool IsMenuDownPressed();
+    bool IsMenuSelectPressed();
+    bool IsMenuBackPressed();
 }

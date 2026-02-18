@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Core;
@@ -19,6 +20,7 @@ public sealed class PlayingState : IGameState
 {
     private readonly GameContext _context;
     private readonly GameStateManager _stateManager;
+    private readonly int _startAtLevel;
     private GameWorld? _world;
     private HitPauseController? _hitPause;
     private IBulletFactory? _bulletFactory;
@@ -42,10 +44,11 @@ public sealed class PlayingState : IGameState
     private readonly Vector2 _spawnPoint = new(96f, 620f);
     private ParallaxBackground? _background;
 
-    public PlayingState(GameContext context, GameStateManager stateManager)
+    public PlayingState(GameContext context, GameStateManager stateManager, int startAtLevel = 1)
     {
         _context = context;
         _stateManager = stateManager;
+        _startAtLevel = startAtLevel < 1 ? 1 : startAtLevel;
     }
 
     public void OnEnter()
@@ -69,7 +72,7 @@ public sealed class PlayingState : IGameState
         _powerUpSystem = new PowerUpSystem(_powerUpTexture!);
         _enemyFactory = new EnemyFactory(() => _player.Position, _bulletFactory, _patrolTexture!, _chargerTexture!, _turretTexture!);
         var waveManager = new WaveManager(_enemyFactory);
-        waveManager.LoadWaves(CreateWaves());
+        waveManager.LoadWaves(CreateWaves().Skip(_startAtLevel - 1));
 
         _hitPause = new HitPauseController();
         _world = new GameWorld(_context.CollisionSystem, _context.AnimationSystem, waveManager, _powerUpSystem, _particleSystem, _hitPause);
@@ -236,6 +239,13 @@ public sealed class PlayingState : IGameState
     private void BuildBackground()
     {
         _background?.Dispose();
+
+        if (RandomBackgroundAssembler.TryBuild(_context.GraphicsDevice, out var bg))
+        {
+            _background = bg;
+            return;
+        }
+
         _background = new ParallaxBackground();
 
         var gradient = ProceduralSpriteBuilder.CreateGradientBackground(_context.GraphicsDevice);
