@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using System.Text.Json.Nodes;
+using BlipBlopClone.Core.Player;
 
 namespace BlipBlopClone.Core.Levels;
 
@@ -17,6 +17,13 @@ public static class LevelCatalog
     };
 
     public static IReadOnlyList<LevelConfig> LoadAllLevels()
+    {
+        var ordered = LoadAllLevelsInternal();
+        PlayerProgressCatalog.ApplyToLevels(ordered);
+        return ordered;
+    }
+
+    private static LevelConfig[] LoadAllLevelsInternal()
     {
         var levelsRoot = FileContentLocator.TryGetLevelsRoot();
         if (levelsRoot == null)
@@ -44,18 +51,10 @@ public static class LevelCatalog
             }
         }
 
-        var ordered = levels
+        return levels
             .OrderBy(l => l.LevelOrder)
             .ThenBy(l => l.LevelName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-
-        // The first level is always available.
-        if (ordered.Length > 0)
-        {
-            ordered[0].LevelAvaiable = true;
-        }
-
-        return ordered;
     }
 
     public static LevelConfig? GetFirstLevelOrNull()
@@ -121,150 +120,41 @@ public static class LevelCatalog
             return true;
         }
 
-        var path = level.SourceFilePath;
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        var levels = LoadAllLevelsInternal();
+        PlayerProgressCatalog.EnsureLoaded(levels);
+
+        var entry = PlayerProgressCatalog.Current.Levels.FirstOrDefault(l => l.LevelOrder == level.LevelOrder);
+        if (entry == null)
         {
-            return false;
+            entry = new PlayerLevelProgress { LevelOrder = level.LevelOrder };
+            PlayerProgressCatalog.Current.Levels.Add(entry);
         }
 
-        try
-        {
-            var node = JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
-            if (node == null)
-            {
-                return false;
-            }
+        entry.LevelAvaiable = value;
+        level.LevelAvaiable = value;
 
-            node["LevelAvaiable"] = value;
-
-            var output = node.ToJsonString(new JsonSerializerOptions
-            {
-                WriteIndented = true
-            });
-
-            File.WriteAllText(path, output);
-            level.LevelAvaiable = value;
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
+        // Persist.
+        return PlayerProgressCatalog.SaveCurrent();
     }
 
     public static bool TrySetCurrentLevel(LevelConfig? currentLevel)
     {
-        if (currentLevel == null)
-        {
-            return false;
-        }
-
-        var levelsRoot = FileContentLocator.TryGetLevelsRoot();
-        if (levelsRoot == null)
-        {
-            return false;
-        }
-
-        string[] files;
-        try
-        {
-            files = Directory.GetFiles(levelsRoot, "*.json", SearchOption.TopDirectoryOnly);
-        }
-        catch
-        {
-            return false;
-        }
-
-        var currentPath = currentLevel.SourceFilePath;
-        if (string.IsNullOrWhiteSpace(currentPath))
-        {
-            return false;
-        }
-
-        var allOk = true;
-        foreach (var path in files)
-        {
-            try
-            {
-                var node = JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
-                if (node == null)
-                {
-                    allOk = false;
-                    continue;
-                }
-
-                var isCurrent = string.Equals(Path.GetFullPath(path), Path.GetFullPath(currentPath), StringComparison.OrdinalIgnoreCase);
-                node["LevelCurrent"] = isCurrent;
-
-                if (isCurrent)
-                {
-                    node["LevelAvaiable"] = true;
-                }
-
-                var output = node.ToJsonString(new JsonSerializerOptions
-                {
-                    WriteIndented = true
-                });
-
-                File.WriteAllText(path, output);
-            }
-            catch
-            {
-                allOk = false;
-            }
-        }
-
-        // Update in-memory flags for the provided level.
-        currentLevel.LevelCurrent = true;
-        currentLevel.LevelAvaiable = true;
-        return allOk;
+        var levels = LoadAllLevelsInternal();
+        PlayerProgressCatalog.EnsureLoaded(levels);
+        return PlayerProgressCatalog.TrySetCurrentLevel(currentLevel);
     }
 
     public static bool TryClearCurrentLevel()
     {
-        var levelsRoot = FileContentLocator.TryGetLevelsRoot();
-        if (levelsRoot == null)
-        {
-            return false;
-        }
+        var levels = LoadAllLevelsInternal();
+        PlayerProgressCatalog.EnsureLoaded(levels);
+        return PlayerProgressCatalog.TryClearCurrentLevel();
+    }
 
-        string[] files;
-        try
-        {
-            files = Directory.GetFiles(levelsRoot, "*.json", SearchOption.TopDirectoryOnly);
-        }
-        catch
-        {
-            return false;
-        }
-
-        var allOk = true;
-        foreach (var path in files)
-        {
-            try
-            {
-                var node = JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
-                if (node == null)
-                {
-                    allOk = false;
-                    continue;
-                }
-
-                node["LevelCurrent"] = false;
-
-                var output = node.ToJsonString(new JsonSerializerOptions
-                {
-                    WriteIndented = true
-                });
-
-                File.WriteAllText(path, output);
-            }
-            catch
-            {
-                allOk = false;
-            }
-        }
-
-        return allOk;
+    public static bool ResetAllProgress()
+    {
+        var levels = LoadAllLevelsInternal();
+        PlayerProgressCatalog.EnsureLoaded(levels);
+        return PlayerProgressCatalog.ResetAllProgress(levels);
     }
 }

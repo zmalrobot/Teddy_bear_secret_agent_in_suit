@@ -75,7 +75,7 @@ public sealed class IntroMenuState : IGameState
                     }
                     break;
                 case 1:
-                    LevelCatalog.TryClearCurrentLevel();
+                    LevelCatalog.ResetAllProgress();
                     _stateManager.Change(new LevelLoadingState(_context, _stateManager, GetDefaultLevel()));
                     break;
                 case 2:

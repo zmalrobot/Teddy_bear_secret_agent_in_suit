@@ -76,6 +76,47 @@ public static class FileContentLocator
         return Directory.Exists(path) ? path : null;
     }
 
+    public static string? TryGetPlayerRoot(bool createIfMissing = false)
+    {
+        var root = TryGetContentRoot();
+        if (root == null)
+        {
+            return null;
+        }
+
+        var path = Path.Combine(root, "Player");
+        if (Directory.Exists(path))
+        {
+            return path;
+        }
+
+        if (!createIfMissing)
+        {
+            return null;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(path);
+            return path;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static string? TryGetPlayerProgressPath(bool createDirectories = false)
+    {
+        var root = TryGetPlayerRoot(createIfMissing: createDirectories);
+        if (root == null)
+        {
+            return null;
+        }
+
+        return Path.Combine(root, "player.json");
+    }
+
     public static string? TryResolveContentPath(string relativeOrAbsolutePath)
     {
         if (string.IsNullOrWhiteSpace(relativeOrAbsolutePath))

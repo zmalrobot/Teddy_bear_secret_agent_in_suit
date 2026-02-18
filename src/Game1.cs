@@ -10,6 +10,7 @@ using BlipBlopClone.Presentation.States;
 using BlipBlopClone.Presentation.UI;
 using BlipBlopClone.Services.Audio;
 using BlipBlopClone.Core.Localization;
+using BlipBlopClone.Core.Levels;
 
 namespace BlipBlopClone;
 
@@ -85,6 +86,9 @@ public class Game1 : Game
 
         _localization.LoadStartup();
         Window.Title = _localization.T("game.title", "Kill the brainrot");
+
+        // Ensure player progress is loaded/created before any state relies on it.
+        _ = LevelCatalog.LoadAllLevels();
 
         _soundManager.SetVolumes(_settings.MasterVolume, _settings.MusicVolume);
         _soundManager.Enabled = _settings.AudioEnabled;

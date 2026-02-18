@@ -19,8 +19,10 @@ public sealed class LevelConfig
     public string LevelMusic { get; set; } = string.Empty;
 
     // NOTE: The name is intentionally spelled to match the requested JSON schema.
+    [JsonIgnore]
     public bool LevelAvaiable { get; set; } = false;
 
+    [JsonIgnore]
     public bool LevelCurrent { get; set; } = false;
 
     [JsonIgnore]

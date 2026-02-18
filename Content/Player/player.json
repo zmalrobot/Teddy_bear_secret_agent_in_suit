@@ -1,0 +1,14 @@
+{
+  "LifePoints": 5,
+  "Lives": 5,
+  "Levels": [
+    { "LevelOrder": 1, "LevelAvaiable": true,  "LevelCurrent": true  },
+    { "LevelOrder": 2, "LevelAvaiable": false, "LevelCurrent": false },
+    { "LevelOrder": 3, "LevelAvaiable": false, "LevelCurrent": false },
+    { "LevelOrder": 4, "LevelAvaiable": false, "LevelCurrent": false },
+    { "LevelOrder": 5, "LevelAvaiable": false, "LevelCurrent": false },
+    { "LevelOrder": 6, "LevelAvaiable": false, "LevelCurrent": false },
+    { "LevelOrder": 7, "LevelAvaiable": false, "LevelCurrent": false },
+    { "LevelOrder": 8, "LevelAvaiable": false, "LevelCurrent": false }
+  ]
+}

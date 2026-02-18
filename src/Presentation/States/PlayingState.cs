@@ -14,6 +14,7 @@ using BlipBlopClone.Domain.Particles;
 using BlipBlopClone.Domain.PowerUps;
 using BlipBlopClone.Domain.Systems;
 using BlipBlopClone.Presentation.UI;
+using BlipBlopClone.Core.Player;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -57,7 +58,8 @@ public sealed class PlayingState : IGameState
     public void OnEnter()
     {
         _score = 0;
-        _lives = 3;
+        // Lives are shared across all levels and persisted.
+        _lives = Math.Clamp(PlayerProgressCatalog.Current.Lives, 0, 99);
         _isGameOver = false;
 
         TryPlayLevelMusic();
@@ -191,6 +193,7 @@ public sealed class PlayingState : IGameState
         }
 
         _lives--;
+        PlayerProgressCatalog.TrySetLives(_lives);
         if (_lives > 0)
         {
             _world.Player.Respawn(_spawnPoint);
@@ -200,6 +203,8 @@ public sealed class PlayingState : IGameState
         else
         {
             _isGameOver = true;
+            // When lives end, reset all progress.
+            LevelCatalog.ResetAllProgress();
             _stateManager.Change(new GameOverState(_context, _stateManager, _score, _level));
         }
     }
