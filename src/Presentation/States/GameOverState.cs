@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Core;
 using BlipBlopClone.Core.States;
 using BlipBlopClone.Core.Levels;
+using BlipBlopClone.Presentation.UI;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -10,37 +11,86 @@ public sealed class GameOverState : IGameState
 {
     private readonly GameContext _context;
     private readonly GameStateManager _stateManager;
-    private readonly int _finalScore;
-    private readonly LevelConfig? _level;
     private Texture2D? _overlayTexture;
-    private SpriteFont? _font;
+    private Texture2D? _fadeTexture;
+    private PixelFont? _font;
+    private double _elapsed;
+    private bool _isLeaving;
+    private double _leaveElapsed;
+    private bool _suppressInputOnce;
 
-    public GameOverState(GameContext context, GameStateManager stateManager, int finalScore, LevelConfig? level)
+    private const double FadeSeconds = 0.35;
+
+    public GameOverState(GameContext context, GameStateManager stateManager)
     {
         _context = context;
         _stateManager = stateManager;
-        _finalScore = finalScore;
-        _level = level;
     }
 
     public void OnEnter()
     {
+        _elapsed = 0;
+        _isLeaving = false;
+        _leaveElapsed = 0;
+        _suppressInputOnce = true;
+
         _overlayTexture = new Texture2D(_context.GraphicsDevice, 1, 1);
-        _overlayTexture.SetData(new[] { new Color(0, 0, 0, 220) });
-        _font = SafeLoadFont("Fonts/Default");
+        _overlayTexture.SetData(new[] { new Color(0, 0, 0, 200) });
+
+        _fadeTexture?.Dispose();
+        _fadeTexture = new Texture2D(_context.GraphicsDevice, 1, 1);
+        _fadeTexture.SetData(new[] { Color.White });
+
+        _font?.Dispose();
+        _font = new PixelFont(_context.GraphicsDevice);
+
+        // Pause/stop any music while on the game over screen.
+        _context.SoundManager.StopSong();
+
+        // Requested: after game over, clear all current flags.
+        LevelCatalog.TryClearCurrentLevel();
     }
 
     public void OnExit()
     {
         _overlayTexture?.Dispose();
+        _overlayTexture = null;
+
+        _fadeTexture?.Dispose();
+        _fadeTexture = null;
+
+        _font?.Dispose();
+        _font = null;
     }
 
     public void Update(GameTime gameTime)
     {
-        if (_context.InputService.IsFirePressed())
+        var dt = gameTime.ElapsedGameTime.TotalSeconds;
+        _elapsed += dt;
+
+        if (_isLeaving)
         {
-            var first = LevelCatalog.GetFirstLevelOrNull();
-            _stateManager.Change(new LevelLoadingState(_context, _stateManager, first));
+            _leaveElapsed += dt;
+            if (_leaveElapsed >= FadeSeconds)
+            {
+                // Remove this overlay, then replace paused gameplay with the main menu.
+                _stateManager.Pop();
+                _stateManager.Change(new IntroMenuState(_context, _stateManager));
+            }
+            return;
+        }
+
+        if (_suppressInputOnce)
+        {
+            _suppressInputOnce = false;
+            return;
+        }
+
+        // Single button: Return to main menu.
+        if (_context.InputService.IsMenuSelectPressed() || _context.InputService.IsMenuBackPressed())
+        {
+            _isLeaving = true;
+            _leaveElapsed = 0;
         }
     }
 
@@ -48,31 +98,66 @@ public sealed class GameOverState : IGameState
     {
         var spriteBatch = _context.SpriteBatch;
         spriteBatch.Begin(samplerState: SamplerState.PointClamp);
-        spriteBatch.Draw(_overlayTexture!, destinationRectangle: new Rectangle(0, 0, _context.GraphicsDevice.Viewport.Width, _context.GraphicsDevice.Viewport.Height), color: Color.White);
+
+        var viewport = _context.GraphicsDevice.Viewport;
+        spriteBatch.Draw(
+            _overlayTexture!,
+            destinationRectangle: new Rectangle(0, 0, viewport.Width, viewport.Height),
+            color: Color.White);
 
         if (_font != null)
         {
             var title = _context.Localization.T("gameover.title", "Game Over");
-            var scoreText = _context.Localization.F("gameover.score", _finalScore);
-            var prompt = _context.Localization.T("gameover.restart", "Press Fire to restart");
-            var center = new Vector2(_context.GraphicsDevice.Viewport.Width / 2f, _context.GraphicsDevice.Viewport.Height / 2f);
-            spriteBatch.DrawString(_font, title, center - _font.MeasureString(title) * 0.5f - new Vector2(0, 40f), Color.White);
-            spriteBatch.DrawString(_font, scoreText, center - _font.MeasureString(scoreText) * 0.5f, Color.Orange);
-            spriteBatch.DrawString(_font, prompt, center - _font.MeasureString(prompt) * 0.5f + new Vector2(0, 40f), Color.LightGray);
+            var button = _context.Localization.T("gameover.returnMain", "Return to main menu");
+
+            var titleScale = 5;
+            var buttonScale = 3;
+
+            var titleSize = _font.MeasureString(title, titleScale);
+            var buttonSize = _font.MeasureString(button, buttonScale);
+            var centerX = viewport.Width / 2f;
+            var centerY = viewport.Height / 2f;
+
+            var titlePos = new Vector2(centerX - titleSize.X / 2f, centerY - titleSize.Y / 2f - 40f);
+            var buttonPos = new Vector2(centerX - buttonSize.X / 2f, titlePos.Y + titleSize.Y + 40f);
+
+            _font.DrawString(spriteBatch, title, titlePos, Color.White, titleScale);
+
+            // Button background (simple rectangle) + text.
+            var pad = 10;
+            var rect = new Rectangle(
+                (int)buttonPos.X - pad,
+                (int)buttonPos.Y - pad,
+                (int)buttonSize.X + pad * 2,
+                (int)buttonSize.Y + pad * 2);
+            spriteBatch.Draw(_fadeTexture!, rect, Color.Black * 0.35f);
+            _font.DrawString(spriteBatch, button, buttonPos, Color.Yellow, buttonScale);
         }
+
+        DrawFade(spriteBatch, viewport);
 
         spriteBatch.End();
     }
 
-    private SpriteFont? SafeLoadFont(string assetName)
+    private void DrawFade(SpriteBatch spriteBatch, Viewport viewport)
     {
-        try
+        if (_fadeTexture == null)
         {
-            return _context.Content.Load<SpriteFont>(assetName);
+            return;
         }
-        catch
+
+        var alpha = _isLeaving
+            ? (float)MathHelper.Clamp((float)(_leaveElapsed / FadeSeconds), 0f, 1f)
+            : (float)MathHelper.Clamp(1f - (float)(_elapsed / FadeSeconds), 0f, 1f);
+
+        if (alpha <= 0f)
         {
-            return null;
+            return;
         }
+
+        spriteBatch.Draw(
+            _fadeTexture,
+            destinationRectangle: new Rectangle(0, 0, viewport.Width, viewport.Height),
+            color: Color.Black * alpha);
     }
 }

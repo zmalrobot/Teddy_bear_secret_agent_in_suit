@@ -140,7 +140,7 @@ public static class PlayerProgressCatalog
             {
                 LevelOrder = level.LevelOrder,
                 LevelAvaiable = level.LevelOrder == firstOrder,
-                LevelCurrent = level.LevelOrder == firstOrder
+                LevelCurrent = false
             });
         }
 
@@ -184,13 +184,18 @@ public static class PlayerProgressCatalog
         var first = progress.Levels.First(l => l.LevelOrder == firstOrder);
         first.LevelAvaiable = true;
 
-        // Ensure at most one current. If none, set first.
-        var currents = progress.Levels.Where(l => l.LevelCurrent).OrderBy(l => l.LevelOrder).ToList();
-        if (currents.Count == 0)
+        // Any "current" level must be available.
+        foreach (var l in progress.Levels)
         {
-            first.LevelCurrent = true;
+            if (l.LevelCurrent)
+            {
+                l.LevelAvaiable = true;
+            }
         }
-        else
+
+        // Ensure at most one current. If none, that's allowed.
+        var currents = progress.Levels.Where(l => l.LevelCurrent).OrderBy(l => l.LevelOrder).ToList();
+        if (currents.Count > 0)
         {
             var keep = currents[0].LevelOrder;
             foreach (var l in progress.Levels)

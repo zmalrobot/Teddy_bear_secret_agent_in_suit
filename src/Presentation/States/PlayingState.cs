@@ -203,9 +203,15 @@ public sealed class PlayingState : IGameState
         else
         {
             _isGameOver = true;
-            // When lives end, reset all progress.
+            // When lives end, reset all progress and clear current level.
             LevelCatalog.ResetAllProgress();
-            _stateManager.Change(new GameOverState(_context, _stateManager, _score, _level));
+            LevelCatalog.TryClearCurrentLevel();
+
+            // Pause/stop music while on the game over overlay.
+            _context.SoundManager.StopSong();
+
+            // Push the overlay so gameplay remains visible but paused (no Update).
+            _stateManager.Push(new GameOverState(_context, _stateManager));
         }
     }
 
