@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
 using Microsoft.Xna.Framework.Graphics;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
@@ -31,31 +34,16 @@ public static class PlayerSpriteSheetBuilder
 
         try
         {
-            var idlePath = PickFirstExisting(spritesFolder, "Idle.png");
-            var walkPath = PickFirstExisting(spritesFolder, "Walk.png", "Run.png");
-            var shootPath = PickFirstExisting(spritesFolder, "Shot_1.png", "Shot_2.png", "Attack_1.png", "Attack_2.png");
-            var deathPath = PickFirstExisting(spritesFolder, "Dead.png");
-
-            if (idlePath == null || walkPath == null || shootPath == null || deathPath == null)
-            {
-                return false;
-            }
-
-            using var idle = Image.Load<Rgba32>(idlePath);
-            using var walk = Image.Load<Rgba32>(walkPath);
-            using var shoot = Image.Load<Rgba32>(shootPath);
-            using var death = Image.Load<Rgba32>(deathPath);
-
             using var sheet = new Image<Rgba32>(FrameSize * SheetColumns, FrameSize * SheetRows);
             // New images default to 0 alpha; no explicit clear needed.
 
-            BlitRow(sheet, idle, rowIndex: 0, requiredFrames: 4);
-            BlitRow(sheet, walk, rowIndex: 1, requiredFrames: 6);
-            BlitRow(sheet, shoot, rowIndex: 2, requiredFrames: 4);
-            BlitRow(sheet, death, rowIndex: 3, requiredFrames: 6);
+            if (TryBuildFromStrips(spritesFolder, sheet) || TryBuildFromNumberedFrames(spritesFolder, sheet))
+            {
+                texture = ToTexture2D(graphicsDevice, sheet);
+                return texture != null;
+            }
 
-            texture = ToTexture2D(graphicsDevice, sheet);
-            return texture != null;
+            return false;
         }
         catch
         {
@@ -65,7 +53,80 @@ public static class PlayerSpriteSheetBuilder
         }
     }
 
-    private static void BlitRow(Image<Rgba32> destSheet, Image<Rgba32> sourceStrip, int rowIndex, int requiredFrames)
+    private static bool TryBuildFromStrips(string spritesFolder, Image<Rgba32> sheet)
+    {
+        var idlePath = PickFirstExisting(spritesFolder, "Idle.png");
+        var walkPath = PickFirstExisting(spritesFolder, "Walk.png", "Run.png");
+        var shootPath = PickFirstExisting(spritesFolder, "Shoot.png", "Shot_1.png", "Shot_2.png", "Attack_1.png", "Attack_2.png");
+        var deathPath = PickFirstExisting(spritesFolder, "Dead.png", "Death.png");
+
+        if (idlePath == null || walkPath == null || shootPath == null || deathPath == null)
+        {
+            return false;
+        }
+
+        using var idle = Image.Load<Rgba32>(idlePath);
+        using var walk = Image.Load<Rgba32>(walkPath);
+        using var shoot = Image.Load<Rgba32>(shootPath);
+        using var death = Image.Load<Rgba32>(deathPath);
+
+        BlitRowFromStrip(sheet, idle, rowIndex: 0, requiredFrames: 4);
+        BlitRowFromStrip(sheet, walk, rowIndex: 1, requiredFrames: 6);
+        BlitRowFromStrip(sheet, shoot, rowIndex: 2, requiredFrames: 4);
+        BlitRowFromStrip(sheet, death, rowIndex: 3, requiredFrames: 6);
+        return true;
+    }
+
+    private static bool TryBuildFromNumberedFrames(string spritesFolder, Image<Rgba32> sheet)
+    {
+        // Supports folders like Content/Player/Characters/1 Biker that contain e.g. Idle1.png, Run2.png, Sitdown1.png...
+        // We map these into the expected Player.cs sheet layout.
+        var idle = PickNumberedFrames(spritesFolder, "Idle");
+        var run = PickNumberedFrames(spritesFolder, "Run");
+        var walk = PickNumberedFrames(spritesFolder, "Walk");
+        var shoot = PickNumberedFrames(spritesFolder, "Shoot");
+        if (shoot.Count == 0)
+        {
+            shoot = PickNumberedFrames(spritesFolder, "Shot");
+        }
+        if (shoot.Count == 0)
+        {
+            shoot = PickNumberedFrames(spritesFolder, "Attack");
+        }
+
+        var death = PickNumberedFrames(spritesFolder, "Dead");
+        if (death.Count == 0)
+        {
+            death = PickNumberedFrames(spritesFolder, "Death");
+        }
+        if (death.Count == 0)
+        {
+            // Many character packs have a "Sitdown" or "Down" pose; use it as a death fallback.
+            death = PickNumberedFrames(spritesFolder, "Sitdown");
+        }
+
+        if (idle.Count == 0)
+        {
+            return false;
+        }
+
+        var runOrWalk = run.Count > 0 ? run : walk;
+        if (runOrWalk.Count == 0)
+        {
+            return false;
+        }
+
+        var shootFallback = shoot.Count > 0 ? shoot : runOrWalk;
+        var deathFallback = death.Count > 0 ? death : idle;
+
+        BlitRowFromFrames(sheet, idle, rowIndex: 0, requiredFrames: 4);
+        BlitRowFromFrames(sheet, runOrWalk, rowIndex: 1, requiredFrames: 6);
+        BlitRowFromFrames(sheet, shootFallback, rowIndex: 2, requiredFrames: 4);
+        BlitRowFromFrames(sheet, deathFallback, rowIndex: 3, requiredFrames: 6);
+        return true;
+    }
+
+    private static void BlitRowFromStrip(Image<Rgba32> destSheet, Image<Rgba32> sourceStrip, int rowIndex, int requiredFrames)
     {
         var sourceFrameSize = DetectSourceFrameSize(sourceStrip, requiredFrames);
         var cols = Math.Max(1, sourceStrip.Width / sourceFrameSize);
@@ -80,6 +141,32 @@ public static class PlayerSpriteSheetBuilder
             using var frame = sourceStrip.Clone(ctx => ctx.Crop(new SixLabors.ImageSharp.Rectangle(sx, sy, sourceFrameSize, sourceFrameSize)));
 
             // Resize to the expected 32x32 frame size for Player.cs.
+            using var resized = frame.Clone(ctx => ctx.Resize(new ResizeOptions
+            {
+                Size = new SixLabors.ImageSharp.Size(FrameSize, FrameSize),
+                Sampler = KnownResamplers.NearestNeighbor,
+                Mode = ResizeMode.Stretch
+            }));
+
+            var dx = i * FrameSize;
+            var dy = rowIndex * FrameSize;
+            destSheet.Mutate(ctx => ctx.DrawImage(resized, new SixLabors.ImageSharp.Point(dx, dy), 1f));
+        }
+    }
+
+    private static void BlitRowFromFrames(Image<Rgba32> destSheet, IReadOnlyList<string> framePaths, int rowIndex, int requiredFrames)
+    {
+        if (framePaths == null || framePaths.Count == 0)
+        {
+            return;
+        }
+
+        for (var i = 0; i < requiredFrames; i++)
+        {
+            var sourceIndex = Math.Min(i, framePaths.Count - 1);
+            var path = framePaths[sourceIndex];
+
+            using var frame = Image.Load<Rgba32>(path);
             using var resized = frame.Clone(ctx => ctx.Resize(new ResizeOptions
             {
                 Size = new SixLabors.ImageSharp.Size(FrameSize, FrameSize),
@@ -167,6 +254,50 @@ public static class PlayerSpriteSheetBuilder
         catch
         {
             return null;
+        }
+    }
+
+    private static List<string> PickNumberedFrames(string folder, string prefix)
+    {
+        try
+        {
+            var files = Directory.GetFiles(folder, "*.png", SearchOption.TopDirectoryOnly);
+            var matches = new List<(string path, int? index, string name)>(files.Length);
+
+            foreach (var path in files)
+            {
+                var name = Path.GetFileNameWithoutExtension(path);
+                if (name == null)
+                {
+                    continue;
+                }
+
+                if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var rest = name.Substring(prefix.Length);
+                // Accept formats like Idle1, Idle_01, Idle-2, Idle 3
+                var m = Regex.Match(rest, @"^\s*[_\- ]*(\d+)", RegexOptions.CultureInvariant);
+                int? index = null;
+                if (m.Success && int.TryParse(m.Groups[1].Value, out var parsed))
+                {
+                    index = parsed;
+                }
+
+                matches.Add((path, index, name));
+            }
+
+            return matches
+                .OrderBy(m => m.index ?? int.MaxValue)
+                .ThenBy(m => m.name, StringComparer.OrdinalIgnoreCase)
+                .Select(m => m.path)
+                .ToList();
+        }
+        catch
+        {
+            return new List<string>();
         }
     }
 }

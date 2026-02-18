@@ -9,8 +9,17 @@ public enum WindowMode
     FullscreenWindow = 2
 }
 
+public enum PlayerCharacter
+{
+    Biker = 0,
+    Punk = 1,
+    Cyborg = 2
+}
+
 public sealed class GameSettings
 {
+    public PlayerCharacter PlayerCharacter { get; set; } = PlayerCharacter.Biker;
+
     public Point Resolution { get; set; } = new(1280, 720);
 
     public WindowMode WindowMode { get; set; } = WindowMode.Windowed;

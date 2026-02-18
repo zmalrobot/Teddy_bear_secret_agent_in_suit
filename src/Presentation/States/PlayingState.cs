@@ -253,10 +253,18 @@ public sealed class PlayingState : IGameState
         _playerTexture = null;
         try
         {
-            var spritesDir = FileContentLocator.TryResolveContentPath("Player/Sprites");
-            if (spritesDir != null && PlayerSpriteSheetBuilder.TryBuildFromFolder(_context.GraphicsDevice, spritesDir, out var playerTex))
+            var selected = TryResolvePlayerCharacterFolder(_context.Settings.PlayerCharacter);
+            if (selected != null && PlayerSpriteSheetBuilder.TryBuildFromFolder(_context.GraphicsDevice, selected, out var selectedTex))
             {
-                _playerTexture = playerTex;
+                _playerTexture = selectedTex;
+            }
+            else
+            {
+                var spritesDir = FileContentLocator.TryResolveContentPath("Player/Sprites");
+                if (spritesDir != null && PlayerSpriteSheetBuilder.TryBuildFromFolder(_context.GraphicsDevice, spritesDir, out var playerTex))
+                {
+                    _playerTexture = playerTex;
+                }
             }
         }
         catch
@@ -280,6 +288,19 @@ public sealed class PlayingState : IGameState
         _pixelTexture = CreateSolidTexture(Color.White, 1, 1);
 
         BuildBackground();
+    }
+
+    private static string? TryResolvePlayerCharacterFolder(PlayerCharacter character)
+    {
+        var folderName = character switch
+        {
+            PlayerCharacter.Biker => "1 Biker",
+            PlayerCharacter.Punk => "2 Punk",
+            PlayerCharacter.Cyborg => "3 Cyborg",
+            _ => "1 Biker"
+        };
+
+        return FileContentLocator.TryResolveContentPath($"Player/Characters/{folderName}");
     }
 
     private void BuildBackground()
