@@ -7,20 +7,27 @@ namespace BlipBlopClone.Presentation.UI;
 
 public sealed class ParallaxBackground : IDisposable
 {
-    public sealed record Layer(Texture2D Texture, float ScrollFactor, Vector2 BaseOffset, Color Tint);
+    public sealed record Layer(Texture2D Texture, float ScrollFactor, Vector2 BaseOffset, Color Tint, bool AlignToBottom);
 
     private readonly List<Layer> _layers = new();
 
-    public void AddLayer(Texture2D texture, float scrollFactor, Vector2 baseOffset, Color tint)
+    public void AddLayer(Texture2D texture, float scrollFactor, Vector2 baseOffset, Color tint, bool alignToBottom = false)
     {
-        _layers.Add(new Layer(texture, scrollFactor, baseOffset, tint));
+        _layers.Add(new Layer(texture, scrollFactor, baseOffset, tint, alignToBottom));
     }
 
     public void Draw(SpriteBatch spriteBatch, Vector2 cameraTopLeft)
     {
+        var viewport = spriteBatch.GraphicsDevice.Viewport;
         foreach (var layer in _layers)
         {
-            var offset = layer.BaseOffset - cameraTopLeft * layer.ScrollFactor;
+            var baseOffset = layer.BaseOffset;
+            if (layer.AlignToBottom)
+            {
+                baseOffset = new Vector2(baseOffset.X, viewport.Height - layer.Texture.Height + baseOffset.Y);
+            }
+
+            var offset = baseOffset - cameraTopLeft * layer.ScrollFactor;
             DrawTiled(spriteBatch, layer.Texture, offset, layer.Tint);
         }
     }

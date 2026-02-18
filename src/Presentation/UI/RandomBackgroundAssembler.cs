@@ -32,37 +32,7 @@ public static class RandomBackgroundAssembler
         }
 
         var battlegroundDir = battlegrounds[Random.Shared.Next(battlegrounds.Length)];
-        var variantDir = PickLeafDirectoryWithPngs(battlegroundDir) ?? battlegroundDir;
-
-        var pngs = SafeGetFiles(variantDir, "*.png").ToArray();
-        if (pngs.Length == 0)
-        {
-            background.Dispose();
-            background = null!;
-            return false;
-        }
-
-        var ordered = pngs
-            .OrderBy(GetLayerPriority)
-            .ThenBy(p => Path.GetFileName(p), StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-
-        var count = ordered.Length;
-        for (var i = 0; i < count; i++)
-        {
-            var path = ordered[i];
-            var texture = LoadTexture(graphicsDevice, path);
-            if (texture == null)
-            {
-                continue;
-            }
-
-            var t = count == 1 ? 0f : i / (float)(count - 1);
-            var scroll = MathHelper.Lerp(0.02f, 0.30f, t);
-            background.AddLayer(texture, scrollFactor: scroll, baseOffset: Vector2.Zero, tint: Color.White);
-        }
-
-        return true;
+        return TryBuildFromBattlegroundDir(graphicsDevice, battlegroundDir, out background);
     }
 
     public static bool TryBuildFromBackgroundPath(GraphicsDevice graphicsDevice, string backgroundFolderPath, out ParallaxBackground background)
@@ -76,22 +46,38 @@ public static class RandomBackgroundAssembler
             return false;
         }
 
-        var levelDir = FileContentLocator.TryResolveContentPath(backgroundFolderPath);
-        if (levelDir == null)
+        var battlegroundDir = FileContentLocator.TryResolveContentPath(backgroundFolderPath);
+        if (battlegroundDir == null)
         {
             background.Dispose();
             background = null!;
             return false;
         }
 
-        if (!Directory.Exists(levelDir))
+        if (!Directory.Exists(battlegroundDir))
         {
             background.Dispose();
             background = null!;
             return false;
         }
 
-        var variantDir = PickLeafDirectoryWithPngs(levelDir) ?? levelDir;
+        return TryBuildFromBattlegroundDir(graphicsDevice, battlegroundDir, out background);
+    }
+
+    private static bool TryBuildFromBattlegroundDir(GraphicsDevice graphicsDevice, string battlegroundDir, out ParallaxBackground background)
+    {
+        background = new ParallaxBackground();
+
+        // Background layers (parallax) live under "Background".
+        var backgroundDir = TryGetBackgroundDir(battlegroundDir);
+        if (backgroundDir == null)
+        {
+            background.Dispose();
+            background = null!;
+            return false;
+        }
+
+        var variantDir = PickLeafDirectoryWithPngs(backgroundDir) ?? backgroundDir;
         var pngs = SafeGetFiles(variantDir, "*.png").ToArray();
         if (pngs.Length == 0)
         {
@@ -116,11 +102,24 @@ public static class RandomBackgroundAssembler
             }
 
             var t = count == 1 ? 0f : i / (float)(count - 1);
-            var scroll = MathHelper.Lerp(0.02f, 0.30f, t);
+            var scroll = MathHelper.Lerp(0.02f, 0.26f, t);
             background.AddLayer(texture, scrollFactor: scroll, baseOffset: Vector2.Zero, tint: Color.White);
         }
 
         return true;
+    }
+
+    private static string? TryGetBackgroundDir(string battlegroundDir)
+    {
+        // Support the desired "Background" folder and a common misspelling found in some packs.
+        var desired = Path.Combine(battlegroundDir, "Background");
+        if (Directory.Exists(desired))
+        {
+            return desired;
+        }
+
+        var misspelled = Path.Combine(battlegroundDir, "Backgound");
+        return Directory.Exists(misspelled) ? misspelled : null;
     }
 
     private static IEnumerable<string> SafeGetDirectories(string path)
