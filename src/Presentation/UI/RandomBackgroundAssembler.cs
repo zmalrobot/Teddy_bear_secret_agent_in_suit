@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Core;
+using BlipBlopClone.Core.Levels;
 
 namespace BlipBlopClone.Presentation.UI;
 
@@ -15,24 +16,18 @@ public static class RandomBackgroundAssembler
     {
         background = new ParallaxBackground();
 
-        var root = FileContentLocator.TryGetBackgroundsRoot();
-        if (root == null)
+        // Menu backgrounds are driven by the same level configs under Content/Levels.
+        // This keeps all level asset paths out of code.
+        var levels = LevelCatalog.LoadAllLevels();
+        if (levels.Count == 0)
         {
             background.Dispose();
             background = null!;
             return false;
         }
 
-        var battlegrounds = SafeGetDirectories(root).ToArray();
-        if (battlegrounds.Length == 0)
-        {
-            background.Dispose();
-            background = null!;
-            return false;
-        }
-
-        var battlegroundDir = battlegrounds[Random.Shared.Next(battlegrounds.Length)];
-        return TryBuildFromBattlegroundDir(graphicsDevice, battlegroundDir, out background);
+        var picked = levels[Random.Shared.Next(levels.Count)];
+        return TryBuildFromBackgroundPath(graphicsDevice, picked.LevelBackground, out background);
     }
 
     public static bool TryBuildFromBackgroundPath(GraphicsDevice graphicsDevice, string backgroundFolderPath, out ParallaxBackground background)
@@ -46,31 +41,15 @@ public static class RandomBackgroundAssembler
             return false;
         }
 
-        var battlegroundDir = FileContentLocator.TryResolveContentPath(backgroundFolderPath);
-        if (battlegroundDir == null)
-        {
-            background.Dispose();
-            background = null!;
-            return false;
-        }
-
-        if (!Directory.Exists(battlegroundDir))
-        {
-            background.Dispose();
-            background = null!;
-            return false;
-        }
-
-        return TryBuildFromBattlegroundDir(graphicsDevice, battlegroundDir, out background);
-    }
-
-    private static bool TryBuildFromBattlegroundDir(GraphicsDevice graphicsDevice, string battlegroundDir, out ParallaxBackground background)
-    {
-        background = new ParallaxBackground();
-
-        // Background layers (parallax) live under "Background".
-        var backgroundDir = TryGetBackgroundDir(battlegroundDir);
+        var backgroundDir = FileContentLocator.TryResolveContentPath(backgroundFolderPath);
         if (backgroundDir == null)
+        {
+            background.Dispose();
+            background = null!;
+            return false;
+        }
+
+        if (!Directory.Exists(backgroundDir))
         {
             background.Dispose();
             background = null!;
@@ -116,19 +95,6 @@ public static class RandomBackgroundAssembler
         }
 
         return true;
-    }
-
-    private static string? TryGetBackgroundDir(string battlegroundDir)
-    {
-        // Support the desired "Background" folder and a common misspelling found in some packs.
-        var desired = Path.Combine(battlegroundDir, "Background");
-        if (Directory.Exists(desired))
-        {
-            return desired;
-        }
-
-        var misspelled = Path.Combine(battlegroundDir, "Backgound");
-        return Directory.Exists(misspelled) ? misspelled : null;
     }
 
     private static IEnumerable<string> SafeGetDirectories(string path)

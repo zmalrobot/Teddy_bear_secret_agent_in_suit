@@ -1,6 +1,6 @@
 {
   "LevelOrder": 3,
   "LevelName": "Battleground 03",
-  "LevelBackground": "Backgrounds/Battleground03",
+  "LevelBackground": "Backgrounds/Battleground03/Background",
   "LevelMusic": "Music/Battleground03.wav"
 }

@@ -9,7 +9,7 @@ public sealed class LevelConfig
     public string LevelName { get; set; } = string.Empty;
 
     /// <summary>
-    /// Background folder path (relative to Content root), e.g. "Backgrounds/Battleground01".
+    /// Background folder path (relative to Content root), e.g. "Backgrounds/Battleground01/Background".
     /// </summary>
     public string LevelBackground { get; set; } = string.Empty;
 
