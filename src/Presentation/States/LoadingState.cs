@@ -14,9 +14,11 @@ public sealed class LoadingState : IGameState
     private readonly GameStateManager _stateManager;
     private PixelFont? _font;
     private AnimatedGifTexture? _gif;
+    private Texture2D? _fadeTexture;
     private double _elapsed;
 
     private const double MinDisplaySeconds = 2.0;
+    private const double FadeSeconds = 0.35;
 
     public LoadingState(GameContext context, GameStateManager stateManager)
     {
@@ -28,6 +30,10 @@ public sealed class LoadingState : IGameState
     {
         _elapsed = 0;
         _font = new PixelFont(_context.GraphicsDevice);
+
+        _fadeTexture?.Dispose();
+        _fadeTexture = new Texture2D(_context.GraphicsDevice, 1, 1);
+        _fadeTexture.SetData(new[] { Color.White });
 
         _gif?.Dispose();
         _gif = null;
@@ -51,6 +57,9 @@ public sealed class LoadingState : IGameState
     {
         _gif?.Dispose();
         _gif = null;
+
+        _fadeTexture?.Dispose();
+        _fadeTexture = null;
 
         _font?.Dispose();
         _font = null;
@@ -94,7 +103,53 @@ public sealed class LoadingState : IGameState
             spriteBatch.Draw(_gif.CurrentFrame, pos, null, Color.White, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
         }
 
+        DrawFade(spriteBatch, viewport);
+
         spriteBatch.End();
+    }
+
+    private void DrawFade(SpriteBatch spriteBatch, Viewport viewport)
+    {
+        if (_fadeTexture == null)
+        {
+            return;
+        }
+
+        var alpha = GetFadeAlpha(_elapsed, MinDisplaySeconds, FadeSeconds);
+        if (alpha <= 0f)
+        {
+            return;
+        }
+
+        spriteBatch.Draw(
+            _fadeTexture,
+            destinationRectangle: new Rectangle(0, 0, viewport.Width, viewport.Height),
+            color: Color.Black * alpha);
+    }
+
+    private static float GetFadeAlpha(double elapsedSeconds, double totalSeconds, double fadeSeconds)
+    {
+        if (fadeSeconds <= 0 || totalSeconds <= 0)
+        {
+            return 0f;
+        }
+
+        var t = elapsedSeconds;
+
+        // Fade-in (black -> transparent)
+        if (t <= fadeSeconds)
+        {
+            return (float)(1.0 - (t / fadeSeconds));
+        }
+
+        // Fade-out (transparent -> black)
+        var outStart = totalSeconds - fadeSeconds;
+        if (t >= outStart)
+        {
+            return (float)Math.Clamp((t - outStart) / fadeSeconds, 0.0, 1.0);
+        }
+
+        return 0f;
     }
 
     private static string? TryFindGifPath()
