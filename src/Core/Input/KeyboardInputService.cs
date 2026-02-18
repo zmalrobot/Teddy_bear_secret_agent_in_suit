@@ -52,7 +52,7 @@ public sealed class KeyboardInputService : IInputService
 
     public bool IsMenuRightPressed() => IsNewKeyPress(Keys.Right) || IsNewKeyPress(Keys.D);
 
-    public bool IsMenuSelectPressed() => IsNewKeyPress(Keys.Enter) || IsNewKeyPress(Keys.Space) || IsFirePressed();
+    public bool IsMenuSelectPressed() => IsNewKeyPress(Keys.Enter) || IsFirePressed();
 
     public bool IsMenuBackPressed() => IsNewKeyPress(Keys.Escape);
 

@@ -291,9 +291,9 @@ public sealed class Player : Entity
         }
 
         Velocity = new Vector2(vx, Velocity.Y);
-        if (Math.Abs(vx) > 0.5f)
+        if (Math.Abs(movement.X) > 0.01f)
         {
-            IsFacingRight = vx >= 0f;
+            IsFacingRight = movement.X >= 0f;
         }
 
         if (_input.IsJumpPressed() && _isGrounded)
@@ -343,9 +343,6 @@ public sealed class Player : Entity
         var spawnPosition = GetGunMuzzleWorldPosition();
         var bullet = _bulletFactory.CreatePlayerBullet(spawnPosition, direction);
         BulletFired?.Invoke(bullet);
-
-        // Recoil
-        ApplyImpulse(-direction * RecoilImpulse);
 
         // Enter Shoot state (non-looping clip). The state machine will transition back when the clip finishes.
         if (_state != PlayerState.Dead)
