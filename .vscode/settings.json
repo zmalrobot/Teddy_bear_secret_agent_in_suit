@@ -6,6 +6,8 @@
         "Test-Path": true,
         "Get-Process": true,
         "Get-CimInstance": true,
-        "Start-Process": true
+        "Start-Process": true,
+        "Add-Type": true,
+        "Resolve-Path": true
     }
 }

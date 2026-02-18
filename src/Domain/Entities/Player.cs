@@ -90,6 +90,13 @@ public sealed class Player : Entity
     public Texture2D? HandTexture { get; set; }
     public Texture2D? GunTexture { get; set; }
 
+    // These are in *player frame pixel coordinates* (i.e., inside the 32x32 source frame).
+    // They match the procedural art's gun placement.
+    private const int GunAnchorX = 12;
+    private const int GunAnchorY = 10;
+    private const int GunNominalWidth = 9;
+    private const int GunNominalHeight = 3;
+
     public string DebugState => _state.ToString();
     public string DebugClip => Animator?.CurrentClipName ?? string.Empty;
     public bool DebugIsGrounded => _isGrounded;
@@ -146,22 +153,22 @@ public sealed class Player : Entity
                 0f);
         }
 
-        // Equipment layers are expected to be aligned to the same 32x32 frame origin as the player sprite.
-        // (i.e., drawn at Position with the same RenderScale and facing flip)
-        DrawOverlay(spriteBatch, HandTexture, effects);
-        DrawOverlay(spriteBatch, GunTexture, effects);
+        // Equipment layers:
+        // - HandTexture is authored as a 32x32 overlay aligned to the player frame.
+        // - GunTexture is authored as a small sprite and must be anchored + scaled.
+        DrawHandOverlay(spriteBatch, effects);
+        DrawGunOverlay(spriteBatch);
     }
 
-    private void DrawOverlay(SpriteBatch spriteBatch, Texture2D? texture, SpriteEffects effects)
+    private void DrawHandOverlay(SpriteBatch spriteBatch, SpriteEffects effects)
     {
-        if (texture == null)
+        if (HandTexture == null)
         {
             return;
         }
 
-        // Keep overlay crisp and consistent with the player scale.
         spriteBatch.Draw(
-            texture,
+            HandTexture,
             Position,
             null,
             Color.White,
@@ -170,6 +177,42 @@ public sealed class Player : Entity
             RenderScale,
             effects,
             0f);
+    }
+
+    private void DrawGunOverlay(SpriteBatch spriteBatch)
+    {
+        if (GunTexture == null)
+        {
+            return;
+        }
+
+        // Determine current frame size (usually 32x32) so we can mirror the anchor when facing left.
+        var frame = Animator?.CurrentFrame ?? Rectangle.Empty;
+        var frameWidth = frame != Rectangle.Empty ? frame.Width : SheetFrameSize;
+        var frameHeight = frame != Rectangle.Empty ? frame.Height : SheetFrameSize;
+
+        // Position is treated as the player's top-left for drawing.
+        var renderTopLeft = Position;
+
+        // Anchor inside the frame; mirror within the frame when facing left.
+        var anchorX = IsFacingRight
+            ? GunAnchorX
+            : Math.Max(0, frameWidth - GunAnchorX - GunNominalWidth);
+        var anchorY = Math.Clamp(GunAnchorY, 0, Math.Max(0, frameHeight - 1));
+
+        var desiredLeftX = renderTopLeft.X + anchorX * RenderScale;
+        var desiredTopY = renderTopLeft.Y + anchorY * RenderScale;
+
+        // Draw into a fixed destination rectangle so sprite effects flip within the rectangle
+        // (no positional shifting when facing left).
+        var dest = new Rectangle(
+            (int)desiredLeftX,
+            (int)desiredTopY,
+            (int)(GunNominalWidth * RenderScale),
+            (int)(GunNominalHeight * RenderScale));
+
+        var effects = IsFacingRight ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
+        spriteBatch.Draw(GunTexture, dest, null, Color.White, 0f, Vector2.Zero, effects, 0f);
     }
 
     public override void Update(GameTime gameTime)
