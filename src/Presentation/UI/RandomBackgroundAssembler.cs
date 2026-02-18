@@ -65,26 +65,25 @@ public static class RandomBackgroundAssembler
         return true;
     }
 
-    public static bool TryBuildForLevel(GraphicsDevice graphicsDevice, string levelName, out ParallaxBackground background)
+    public static bool TryBuildFromBackgroundPath(GraphicsDevice graphicsDevice, string backgroundFolderPath, out ParallaxBackground background)
     {
         background = new ParallaxBackground();
 
-        if (string.IsNullOrWhiteSpace(levelName))
+        if (string.IsNullOrWhiteSpace(backgroundFolderPath))
         {
             background.Dispose();
             background = null!;
             return false;
         }
 
-        var root = FileContentLocator.TryGetBackgroundsRoot();
-        if (root == null)
+        var levelDir = FileContentLocator.TryResolveContentPath(backgroundFolderPath);
+        if (levelDir == null)
         {
             background.Dispose();
             background = null!;
             return false;
         }
 
-        var levelDir = Path.Combine(root, levelName);
         if (!Directory.Exists(levelDir))
         {
             background.Dispose();

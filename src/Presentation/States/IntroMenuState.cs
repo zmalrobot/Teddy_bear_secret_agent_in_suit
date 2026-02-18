@@ -4,6 +4,7 @@ using BlipBlopClone.Core;
 using BlipBlopClone.Core.States;
 using BlipBlopClone.Presentation.UI;
 using System.IO;
+using BlipBlopClone.Core.Levels;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -71,7 +72,7 @@ public sealed class IntroMenuState : IGameState
             switch (_selectedIndex)
             {
                 case 0:
-                    _stateManager.Change(new PlayingState(_context, _stateManager, GetDefaultLevelName()));
+                    _stateManager.Change(new PlayingState(_context, _stateManager, GetDefaultLevel()));
                     break;
                 case 1:
                     _stateManager.Change(new LevelSelectState(_context, _stateManager));
@@ -133,10 +134,9 @@ public sealed class IntroMenuState : IGameState
         spriteBatch.End();
     }
 
-    private string? GetDefaultLevelName()
+    private LevelConfig? GetDefaultLevel()
     {
-        var levels = FileContentLocator.GetLevelNames();
-        return levels.Count > 0 ? levels[0] : null;
+        return LevelCatalog.GetFirstLevelOrNull();
     }
 
     private void TryPlayMainMenuMusic()

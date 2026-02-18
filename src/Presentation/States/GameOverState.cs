@@ -2,6 +2,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Core;
 using BlipBlopClone.Core.States;
+using BlipBlopClone.Core.Levels;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -10,16 +11,16 @@ public sealed class GameOverState : IGameState
     private readonly GameContext _context;
     private readonly GameStateManager _stateManager;
     private readonly int _finalScore;
-    private readonly string? _levelName;
+    private readonly LevelConfig? _level;
     private Texture2D? _overlayTexture;
     private SpriteFont? _font;
 
-    public GameOverState(GameContext context, GameStateManager stateManager, int finalScore, string? levelName)
+    public GameOverState(GameContext context, GameStateManager stateManager, int finalScore, LevelConfig? level)
     {
         _context = context;
         _stateManager = stateManager;
         _finalScore = finalScore;
-        _levelName = levelName;
+        _level = level;
     }
 
     public void OnEnter()
@@ -38,7 +39,7 @@ public sealed class GameOverState : IGameState
     {
         if (_context.InputService.IsFirePressed())
         {
-            _stateManager.Change(new PlayingState(_context, _stateManager, _levelName));
+            _stateManager.Change(new PlayingState(_context, _stateManager, _level));
         }
     }
 

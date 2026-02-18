@@ -52,27 +52,40 @@ public static class FileContentLocator
         return Directory.Exists(path) ? path : null;
     }
 
-    public static IReadOnlyList<string> GetLevelNames()
+    public static string? TryGetLevelsRoot()
     {
-        var backgroundsRoot = TryGetBackgroundsRoot();
-        if (backgroundsRoot == null)
+        var root = TryGetContentRoot();
+        if (root == null)
         {
-            return Array.Empty<string>();
+            return null;
         }
 
-        try
-        {
-            return Directory.GetDirectories(backgroundsRoot)
-                .Select(Path.GetFileName)
-                .Where(n => !string.IsNullOrWhiteSpace(n))
-                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
-                .ToArray()!;
-        }
-        catch
-        {
-            return Array.Empty<string>();
-        }
+        var path = Path.Combine(root, "Levels");
+        return Directory.Exists(path) ? path : null;
     }
+
+    public static string? TryResolveContentPath(string relativeOrAbsolutePath)
+    {
+        if (string.IsNullOrWhiteSpace(relativeOrAbsolutePath))
+        {
+            return null;
+        }
+
+        if (Path.IsPathRooted(relativeOrAbsolutePath))
+        {
+            return relativeOrAbsolutePath;
+        }
+
+        var root = TryGetContentRoot();
+        if (root == null)
+        {
+            return null;
+        }
+
+        return Path.Combine(root, relativeOrAbsolutePath);
+    }
+
+    // Levels are now driven by JSON configs in Content/Levels.
 
     public static string? TryFindMusicPath(string baseName)
     {

@@ -6,6 +6,7 @@ using BlipBlopClone.Core;
 using BlipBlopClone.Core.States;
 using BlipBlopClone.Core.Timing;
 using BlipBlopClone.Content;
+using BlipBlopClone.Core.Levels;
 using BlipBlopClone.Domain;
 using BlipBlopClone.Domain.Entities;
 using BlipBlopClone.Domain.Factories;
@@ -20,7 +21,7 @@ public sealed class PlayingState : IGameState
 {
     private readonly GameContext _context;
     private readonly GameStateManager _stateManager;
-    private readonly string? _levelName;
+    private readonly LevelConfig? _level;
     private GameWorld? _world;
     private HitPauseController? _hitPause;
     private IBulletFactory? _bulletFactory;
@@ -44,11 +45,11 @@ public sealed class PlayingState : IGameState
     private readonly Vector2 _spawnPoint = new(96f, 620f);
     private ParallaxBackground? _background;
 
-    public PlayingState(GameContext context, GameStateManager stateManager, string? levelName)
+    public PlayingState(GameContext context, GameStateManager stateManager, LevelConfig? level)
     {
         _context = context;
         _stateManager = stateManager;
-        _levelName = levelName;
+        _level = level;
     }
 
     public void OnEnter()
@@ -182,7 +183,7 @@ public sealed class PlayingState : IGameState
         else
         {
             _isGameOver = true;
-            _stateManager.Change(new GameOverState(_context, _stateManager, _score, _levelName));
+            _stateManager.Change(new GameOverState(_context, _stateManager, _score, _level));
         }
     }
 
@@ -242,7 +243,7 @@ public sealed class PlayingState : IGameState
     {
         _background?.Dispose();
 
-        if (!string.IsNullOrWhiteSpace(_levelName) && RandomBackgroundAssembler.TryBuildForLevel(_context.GraphicsDevice, _levelName!, out var levelBg))
+        if (_level != null && RandomBackgroundAssembler.TryBuildFromBackgroundPath(_context.GraphicsDevice, _level.LevelBackground, out var levelBg))
         {
             _background = levelBg;
             return;
@@ -269,15 +270,15 @@ public sealed class PlayingState : IGameState
 
     private void TryPlayLevelMusic()
     {
-        if (string.IsNullOrWhiteSpace(_levelName))
+        if (_level == null)
         {
             return;
         }
 
-        var path = FileContentLocator.TryFindMusicPath(_levelName);
-        if (path != null)
+        var resolved = FileContentLocator.TryResolveContentPath(_level.LevelMusic);
+        if (resolved != null)
         {
-            _context.SoundManager.PlaySongFromFile(path, loop: true);
+            _context.SoundManager.PlaySongFromFile(resolved, loop: true);
         }
     }
 
