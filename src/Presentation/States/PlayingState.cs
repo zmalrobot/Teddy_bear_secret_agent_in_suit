@@ -1,5 +1,8 @@
 using System.Collections.Generic;
 using System.IO;
+using System;
+using System.Linq;
+using System.Text.RegularExpressions;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Core;
@@ -20,6 +23,10 @@ namespace BlipBlopClone.Presentation.States;
 
 public sealed class PlayingState : IGameState
 {
+    private const float PlayerRenderScale = 5f;
+    private const float EnemyRenderScale = 4f;
+    private const int SpriteFrameSize = 32;
+
     private readonly GameContext _context;
     private readonly GameStateManager _stateManager;
     private readonly LevelConfig? _level;
@@ -43,6 +50,9 @@ public sealed class PlayingState : IGameState
     private Texture2D? _playerBulletTexture;
     private Texture2D? _enemyBulletTexture;
     private Texture2D? _pixelTexture;
+    private Texture2D? _floorTileTexture;
+    private float _floorSurfaceY;
+    private float _floorTileScale;
     private PixelFont? _hudFont;
     private Player? _player;
     private int _score;
@@ -50,7 +60,7 @@ public sealed class PlayingState : IGameState
     private int _enemiesKilled;
     private int _enemiesRequired;
     private bool _isGameOver;
-    private readonly Vector2 _spawnPoint = new(96f, 620f);
+    private Vector2 _spawnPoint;
     private ParallaxBackground? _background;
 
     public PlayingState(GameContext context, GameStateManager stateManager, LevelConfig? level)
@@ -77,13 +87,19 @@ public sealed class PlayingState : IGameState
         _hud = new HudRenderer(_hudFont, _context.Localization);
 
         _bulletFactory = new BulletFactory(_playerBulletTexture!, _enemyBulletTexture!);
+        var floorY = GetFloorSurfaceY();
+        _floorSurfaceY = floorY;
+
+        _spawnPoint = new Vector2(96f, floorY - SpriteFrameSize * PlayerRenderScale);
         _player = new Player(_playerTexture!, _spawnPoint, _context.InputService, _bulletFactory);
+        _player.GroundLevel = floorY;
         ApplyPlayerEquipment(force: true);
         _player.BulletFired += OnPlayerBulletFired;
 
         _particleSystem = new ParticleSystem(_pixelTexture!);
         _powerUpSystem = new PowerUpSystem(_powerUpTexture!);
         _enemyFactory = new EnemyFactory(() => _player.Position, _bulletFactory, _enemyVisuals, _enemyFallbackVisual!);
+        _enemyFactory.DefaultFloorY = floorY;
         var waveManager = new WaveManager(_enemyFactory);
         waveManager.LoadWaves(CreateWavesFromLevelConfig(_level));
 
@@ -123,6 +139,7 @@ public sealed class PlayingState : IGameState
         DisposeTexture(ref _playerBulletTexture);
         DisposeTexture(ref _enemyBulletTexture);
         DisposeTexture(ref _pixelTexture);
+        DisposeTexture(ref _floorTileTexture);
 
         if (_background != null)
         {
@@ -245,6 +262,7 @@ public sealed class PlayingState : IGameState
         }
 
         spriteBatch.Begin(transformMatrix: _context.Camera.GetViewMatrix(), samplerState: SamplerState.PointClamp);
+        DrawFloor(spriteBatch);
         _world.Draw(spriteBatch);
         spriteBatch.End();
 
@@ -397,7 +415,138 @@ public sealed class PlayingState : IGameState
         _enemyBulletTexture = CreateSolidTexture(Color.OrangeRed, 7, 3);
         _pixelTexture = CreateSolidTexture(Color.White, 1, 1);
 
+        BuildFloor();
         BuildBackground();
+    }
+
+    private float GetFloorSurfaceY() => 680f;
+
+    private void BuildFloor()
+    {
+        DisposeTexture(ref _floorTileTexture);
+        _floorTileScale = EnemyRenderScale;
+
+        var tilePath = TryPickFloorTilePath(_level);
+        if (tilePath == null)
+        {
+            return;
+        }
+
+        try
+        {
+            using var stream = File.OpenRead(tilePath);
+            _floorTileTexture = Texture2D.FromStream(_context.GraphicsDevice, stream);
+        }
+        catch
+        {
+            _floorTileTexture?.Dispose();
+            _floorTileTexture = null;
+        }
+    }
+
+    private string? TryPickFloorTilePath(LevelConfig? level)
+    {
+        // Infer tiles folder from LevelBackground, which looks like: Backgrounds/Battleground01/Background
+        var levelBackground = level?.LevelBackground ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(levelBackground))
+        {
+            return null;
+        }
+
+        var normalized = levelBackground.Replace('\\', '/');
+        var parts = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 2)
+        {
+            return null;
+        }
+
+        // Take first two segments: Backgrounds/<LevelName>
+        var baseFolder = string.Join('/', parts.Take(2));
+        var tilesRel = $"{baseFolder}/Tiles";
+        var tilesDir = FileContentLocator.TryResolveContentPath(tilesRel);
+        if (tilesDir == null || !Directory.Exists(tilesDir))
+        {
+            return null;
+        }
+
+        string[] files;
+        try
+        {
+            files = Directory.GetFiles(tilesDir, "*.png", SearchOption.TopDirectoryOnly);
+        }
+        catch
+        {
+            return null;
+        }
+
+        if (files.Length == 0)
+        {
+            return null;
+        }
+
+        // Prefer anything that looks like floor/ground, otherwise pick the lowest numeric suffix, otherwise alphabetical.
+        var floorLike = files.FirstOrDefault(f =>
+        {
+            var n = Path.GetFileNameWithoutExtension(f)?.ToLowerInvariant() ?? string.Empty;
+            return n.Contains("floor") || n.Contains("ground") || n.Contains("grass") || n.Contains("stone");
+        });
+        if (floorLike != null)
+        {
+            return floorLike;
+        }
+
+        static int ExtractNumber(string path)
+        {
+            var name = Path.GetFileNameWithoutExtension(path) ?? string.Empty;
+            var m = Regex.Match(name, "(?<n>\\d+)$");
+            return m.Success && int.TryParse(m.Groups["n"].Value, out var n) ? n : int.MaxValue;
+        }
+
+        return files
+            .OrderBy(ExtractNumber)
+            .ThenBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
+            .First();
+    }
+
+    private void DrawFloor(SpriteBatch spriteBatch)
+    {
+        if (_floorTileTexture == null)
+        {
+            return;
+        }
+
+        var viewport = _context.GraphicsDevice.Viewport;
+        var cam = _context.Camera.Position;
+
+        var texW = _floorTileTexture.Width;
+        var texH = _floorTileTexture.Height;
+        if (texW <= 0 || texH <= 0)
+        {
+            return;
+        }
+
+        var scaledW = texW * _floorTileScale;
+        var scaledH = texH * _floorTileScale;
+        if (scaledW <= 0f || scaledH <= 0f)
+        {
+            return;
+        }
+
+        // Surface Y is where feet land; tile texture is drawn with its bottom aligned to the surface.
+        var tileTopY = _floorSurfaceY - scaledH;
+
+        var startX = (int)MathF.Floor((cam.X - 0f) / scaledW) - 2;
+        var endX = (int)MathF.Floor((cam.X + viewport.Width) / scaledW) + 2;
+
+        for (var x = startX; x <= endX; x++)
+        {
+            var worldX = x * scaledW;
+            spriteBatch.Draw(
+                _floorTileTexture,
+                destinationRectangle: new Rectangle((int)MathF.Round(worldX), (int)MathF.Round(tileTopY), (int)MathF.Ceiling(scaledW), (int)MathF.Ceiling(scaledH)),
+                sourceRectangle: null,
+                color: Color.White);
+        }
     }
 
     private void LoadEnemyVisualsForLevel(LevelConfig? level)
@@ -516,14 +665,15 @@ public sealed class PlayingState : IGameState
             remaining[1] = 10;
         }
 
+        var y = _floorSurfaceY - SpriteFrameSize * EnemyRenderScale;
         var spawnPoints = new[]
         {
-            new Vector2(520f, 620f),
-            new Vector2(720f, 620f),
-            new Vector2(820f, 620f),
-            new Vector2(400f, 620f),
-            new Vector2(900f, 580f),
-            new Vector2(650f, 620f)
+            new Vector2(520f, y),
+            new Vector2(720f, y),
+            new Vector2(820f, y),
+            new Vector2(400f, y),
+            new Vector2(900f, y),
+            new Vector2(650f, y)
         };
 
         var pointIndex = 0;

@@ -33,6 +33,8 @@ public abstract class Enemy : Entity
 
     public bool IsDying => _isDying;
 
+    public float FloorY { get; set; } = 680f;
+
     public bool ConsumeJustDefeated()
     {
         if (!_justDefeated)
@@ -150,6 +152,15 @@ public abstract class Enemy : Entity
 
         UpdateBehavior(gameTime);
         base.Update(gameTime);
+
+        // Keep grounded enemies on the floor.
+        var box = BoundingBox;
+        var bottomY = Position.Y + box.Height;
+        if (bottomY >= FloorY)
+        {
+            Position = new Vector2(Position.X, FloorY - box.Height);
+            Velocity = new Vector2(Velocity.X, 0f);
+        }
     }
 
     protected abstract void UpdateBehavior(GameTime gameTime);

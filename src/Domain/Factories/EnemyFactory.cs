@@ -11,6 +11,7 @@ public sealed class EnemyFactory
     private readonly IBulletFactory _bulletFactory;
     private readonly IReadOnlyDictionary<int, EnemyVisualDefinition> _enemyVisualsById;
     private readonly EnemyVisualDefinition _fallbackVisual;
+    public float DefaultFloorY { get; set; } = 652f;
 
     public EnemyFactory(
         Func<Vector2> playerPositionProvider,
@@ -40,6 +41,7 @@ public sealed class EnemyFactory
         };
 
         enemy.ApplyVisual(visual);
+        enemy.FloorY = DefaultFloorY;
         return enemy;
     }
 

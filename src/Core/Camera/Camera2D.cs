@@ -14,6 +14,8 @@ public sealed class Camera2D
     private Vector2 _target;
     private float _smoothness;
     private readonly ScreenShake _shake;
+    private float _focusX = 0.5f;
+    private float _focusY = 0.75f;
 
     /// <param name="smoothness">Higher values converge faster. Typical range: 6-14.</param>
     public Camera2D(Viewport viewport, float smoothness = 10f, ScreenShake? shake = null)
@@ -33,7 +35,16 @@ public sealed class Camera2D
 
     public void SetTarget(Vector2 target)
     {
-        _target = new Vector2(target.X - _viewport.Width * 0.5f, target.Y - _viewport.Height * 0.5f);
+        _target = new Vector2(target.X - _viewport.Width * _focusX, target.Y - _viewport.Height * _focusY);
+    }
+
+    /// <summary>
+    /// Sets the screen-space focus point for the tracked target. (0.5, 0.5) centers; higher Y pushes the target lower.
+    /// </summary>
+    public void SetFocus(float focusX, float focusY)
+    {
+        _focusX = Math.Clamp(focusX, 0.0f, 1.0f);
+        _focusY = Math.Clamp(focusY, 0.0f, 1.0f);
     }
 
     public void SetSmoothness(float smoothness)

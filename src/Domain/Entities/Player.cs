@@ -19,7 +19,7 @@ public sealed class Player : Entity
     private const float DefaultFireIntervalSeconds = 0.2f;
     private const float FireBufferWindow = 0.12f;
     private const float RecoilImpulse = 90f;
-    private const float GroundLevel = 620f;
+    private const float DefaultGroundLevel = 680f;
     private const int MaxHealth = 5;
     private const float RenderScale = 5f;
 
@@ -87,6 +87,8 @@ public sealed class Player : Entity
 
     public int Health => _health;
     public int MaxHitPoints => MaxHealth;
+
+    public float GroundLevel { get; set; } = DefaultGroundLevel;
 
     public void SetGunFireIntervalSeconds(float secondsBetweenShots)
     {
@@ -318,9 +320,11 @@ public sealed class Player : Entity
 
     private void ClampToGround()
     {
-        if (Position.Y >= GroundLevel)
+        var box = BoundingBox;
+        var bottomY = Position.Y + box.Height;
+        if (bottomY >= GroundLevel)
         {
-            Position = new Vector2(Position.X, GroundLevel);
+            Position = new Vector2(Position.X, GroundLevel - box.Height);
             Velocity = new Vector2(Velocity.X, 0f);
             _isGrounded = true;
         }
