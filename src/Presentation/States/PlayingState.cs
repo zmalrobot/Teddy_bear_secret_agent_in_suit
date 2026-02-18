@@ -275,6 +275,11 @@ public sealed class PlayingState : IGameState
             return;
         }
 
+        if (string.IsNullOrWhiteSpace(_level.LevelMusic))
+        {
+            return;
+        }
+
         var resolved = FileContentLocator.TryResolveContentPath(_level.LevelMusic);
         if (resolved != null)
         {

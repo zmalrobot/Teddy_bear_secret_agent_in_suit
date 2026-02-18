@@ -82,11 +82,6 @@ public static class LevelCatalog
                 return null;
             }
 
-            if (string.IsNullOrWhiteSpace(config.LevelMusic))
-            {
-                return null;
-            }
-
             return config;
         }
         catch
