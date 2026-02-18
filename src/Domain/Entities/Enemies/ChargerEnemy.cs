@@ -1,0 +1,51 @@
+using System;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using BlipBlopClone.Domain.Factories;
+
+namespace BlipBlopClone.Domain.Entities;
+
+/// <summary>
+/// Waits for player proximity before lunging in a straight line burst.
+/// </summary>
+public sealed class ChargerEnemy : Enemy
+{
+    private readonly float _triggerRange;
+    private readonly float _chargeSpeed;
+    private readonly float _cooldownDuration;
+    private float _cooldown;
+    private Vector2 _chargeDirection;
+
+    public ChargerEnemy(Texture2D texture, Vector2 position, Func<Vector2> playerPositionProvider, IBulletFactory bulletFactory, float triggerRange = 260f, float chargeSpeed = 420f, float cooldownDuration = 2.5f)
+        : base(texture, position, playerPositionProvider, bulletFactory, health: 4)
+    {
+        _triggerRange = triggerRange;
+        _chargeSpeed = chargeSpeed;
+        _cooldownDuration = cooldownDuration;
+    }
+
+    protected override void UpdateBehavior(GameTime gameTime)
+    {
+        var dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
+        if (_cooldown > 0f)
+        {
+            _cooldown -= dt;
+            Velocity *= 0.9f;
+            return;
+        }
+
+        var toPlayer = PlayerPositionProvider() - Position;
+        var distance = toPlayer.Length();
+        if (distance <= _triggerRange)
+        {
+            _chargeDirection = Vector2.Normalize(toPlayer);
+            Velocity = _chargeDirection * _chargeSpeed;
+            _cooldown = _cooldownDuration;
+            EmitBullet(_chargeDirection);
+        }
+        else
+        {
+            Velocity = Vector2.Zero;
+        }
+    }
+}

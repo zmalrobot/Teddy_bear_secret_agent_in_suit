@@ -1,0 +1,387 @@
+using System;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using BlipBlopClone.Core.Animation;
+using BlipBlopClone.Core.Input;
+using BlipBlopClone.Domain.Factories;
+using BlipBlopClone.Domain.PowerUps;
+
+namespace BlipBlopClone.Domain.Entities;
+
+public sealed class Player : Entity
+{
+    private const float MaxSpeed = 260f;
+    private const float Acceleration = 1800f;
+    private const float Friction = 2200f;
+    private const float JumpStrength = 420f;
+    private const float Gravity = 980f;
+    private const float FireInterval = 0.2f;
+    private const float FireBufferWindow = 0.12f;
+    private const float RecoilImpulse = 90f;
+    private const float GroundLevel = 620f;
+    private const int MaxHealth = 5;
+
+    private readonly IInputService _input;
+    private readonly IBulletFactory _bulletFactory;
+    private float _fireCooldown;
+    private float _fireBuffer;
+    private bool _isGrounded;
+    private int _health = MaxHealth;
+    private float _rapidFireTimer;
+    private float _knockbackTimer;
+    private float _deathTimer;
+
+    private PlayerState _state;
+
+    private enum PlayerState
+    {
+        Idle,
+        Run,
+        Shoot,
+        Dead
+    }
+
+    private const int SheetFrameSize = 32;
+    private const int SheetColumns = 6;
+    private const int SheetRows = 4;
+
+    private const string ClipIdle = "idle";
+    private const string ClipRun = "run";
+    private const string ClipShoot = "shoot";
+    private const string ClipDeath = "death";
+
+    public Player(Texture2D texture, Vector2 position, IInputService input, IBulletFactory bulletFactory)
+        : base(texture, position)
+    {
+        _input = input;
+        _bulletFactory = bulletFactory;
+        Animator = new SpriteAnimator();
+
+        if (LooksLikePlayerSheet(texture))
+        {
+            AddPlayerSheetClips();
+            Animator.Play(ClipIdle);
+        }
+
+        _state = PlayerState.Idle;
+    }
+
+    public event Action<Bullet>? BulletFired;
+    public event Action<int>? ScoreBonusAwarded;
+
+    public int Health => _health;
+    public int MaxHitPoints => MaxHealth;
+
+    public override void Update(GameTime gameTime)
+    {
+        var dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
+
+        if (_state != PlayerState.Dead)
+        {
+            HandleMovement(dt);
+            HandleShooting(dt);
+        }
+        else
+        {
+            _deathTimer -= dt;
+            if (_deathTimer <= 0f)
+            {
+                IsActive = false;
+            }
+        }
+
+        base.Update(gameTime);
+        ClampToGround();
+
+        UpdateState(dt);
+        UpdateAnimation();
+
+        if (_rapidFireTimer > 0f)
+        {
+            _rapidFireTimer -= dt;
+        }
+        if (_knockbackTimer > 0f)
+        {
+            _knockbackTimer -= dt;
+        }
+
+        if (_fireCooldown > 0f)
+        {
+            _fireCooldown -= dt;
+        }
+
+        if (_fireBuffer > 0f)
+        {
+            _fireBuffer -= dt;
+        }
+    }
+
+    private void HandleMovement(float dt)
+    {
+        var movement = _input.ReadMovement();
+
+        // Horizontal acceleration + friction.
+        var vx = Velocity.X;
+        if (_knockbackTimer <= 0f)
+        {
+            if (Math.Abs(movement.X) > 0.01f)
+            {
+                vx += movement.X * Acceleration * dt;
+            }
+            else
+            {
+                // Friction towards zero.
+                var sign = Math.Sign(vx);
+                var newAbs = Math.Max(0f, Math.Abs(vx) - Friction * dt);
+                vx = newAbs * sign;
+            }
+
+            vx = MathHelper.Clamp(vx, -MaxSpeed, MaxSpeed);
+        }
+        else
+        {
+            // While in knockback, ease back to input control gradually.
+            var target = movement.X * MaxSpeed;
+            vx = MathHelper.Lerp(vx, target, 8f * dt);
+        }
+
+        Velocity = new Vector2(vx, Velocity.Y);
+        if (Math.Abs(vx) > 0.5f)
+        {
+            IsFacingRight = vx >= 0f;
+        }
+
+        if (_input.IsJumpPressed() && _isGrounded)
+        {
+            Velocity = new Vector2(Velocity.X, -JumpStrength);
+            _isGrounded = false;
+        }
+
+        Velocity = new Vector2(Velocity.X, Velocity.Y + Gravity * dt);
+    }
+
+    private void ClampToGround()
+    {
+        if (Position.Y >= GroundLevel)
+        {
+            Position = new Vector2(Position.X, GroundLevel);
+            Velocity = new Vector2(Velocity.X, 0f);
+            _isGrounded = true;
+        }
+        else
+        {
+            _isGrounded = false;
+        }
+    }
+
+    private void HandleShooting(float dt)
+    {
+        var interval = _rapidFireTimer > 0f ? FireInterval * 0.5f : FireInterval;
+
+        // Buffer new presses so shots come out as soon as cooldown clears.
+        if (_input.IsFirePressed())
+        {
+            _fireBuffer = FireBufferWindow;
+        }
+
+        // Also allow holding fire to repeat, but still respect cooldown.
+        var wantsFire = _fireBuffer > 0f || _input.IsFireDown();
+        if (!wantsFire || _fireCooldown > 0f)
+        {
+            return;
+        }
+
+        _fireCooldown = interval;
+        _fireBuffer = 0f;
+        var direction = IsFacingRight ? Vector2.UnitX : -Vector2.UnitX;
+
+        var renderWidth = (Animator != null && Animator.CurrentFrame != Rectangle.Empty) ? Animator.CurrentFrame.Width : Texture.Width;
+        var renderHeight = (Animator != null && Animator.CurrentFrame != Rectangle.Empty) ? Animator.CurrentFrame.Height : Texture.Height;
+        var spawnPosition = Position + new Vector2(renderWidth * 0.85f, renderHeight * 0.35f);
+        var bullet = _bulletFactory.CreatePlayerBullet(spawnPosition, direction);
+        BulletFired?.Invoke(bullet);
+
+        // Recoil
+        ApplyImpulse(-direction * RecoilImpulse);
+
+        // Enter Shoot state (non-looping clip). The state machine will transition back when the clip finishes.
+        if (_state != PlayerState.Dead)
+        {
+            _state = PlayerState.Shoot;
+            if (Animator != null)
+            {
+                Animator.Play(ClipShoot);
+                Animator.Restart();
+            }
+        }
+    }
+
+    public override void TakeDamage(int amount, Vector2? hitDirection = null)
+    {
+        if (_health <= 0)
+        {
+            return;
+        }
+
+        _health -= amount;
+        TriggerFlash(Color.White, 0.12f);
+        if (hitDirection.HasValue)
+        {
+            var dir = hitDirection.Value;
+            if (dir != Vector2.Zero)
+            {
+                dir.Normalize();
+            }
+            ApplyImpulse(-dir * 220f);
+            _knockbackTimer = 0.2f;
+        }
+
+        if (_health <= 0)
+        {
+            EnterDeadState();
+        }
+    }
+
+    public void Heal(int amount)
+    {
+        _health = MathHelper.Clamp(_health + amount, 0, MaxHealth);
+    }
+
+    public void Respawn(Vector2 spawnPosition)
+    {
+        Position = spawnPosition;
+        Velocity = Vector2.Zero;
+        _health = MaxHealth;
+        IsActive = true;
+        _rapidFireTimer = 0f;
+        _knockbackTimer = 0f;
+        _fireCooldown = 0f;
+        _fireBuffer = 0f;
+        _deathTimer = 0f;
+        _state = PlayerState.Idle;
+
+        Animator?.Play(ClipIdle);
+    }
+
+    private void UpdateState(float dt)
+    {
+        if (_state == PlayerState.Dead)
+        {
+            return;
+        }
+
+        // Shoot state persists until its animation finishes.
+        if (_state == PlayerState.Shoot)
+        {
+            if (Animator == null || !LooksLikePlayerSheet(Texture) || Animator.IsFinished)
+            {
+                _state = Math.Abs(Velocity.X) > 5f ? PlayerState.Run : PlayerState.Idle;
+            }
+
+            return;
+        }
+
+        _state = Math.Abs(Velocity.X) > 5f ? PlayerState.Run : PlayerState.Idle;
+    }
+
+    private void UpdateAnimation()
+    {
+        if (Animator == null || !LooksLikePlayerSheet(Texture))
+        {
+            return;
+        }
+
+        switch (_state)
+        {
+            case PlayerState.Run:
+                Animator.Play(ClipRun);
+                break;
+            case PlayerState.Shoot:
+                // Already kicked when firing; keep it.
+                Animator.Play(ClipShoot);
+                break;
+            case PlayerState.Dead:
+                Animator.Play(ClipDeath);
+                break;
+            default:
+                Animator.Play(ClipIdle);
+                break;
+        }
+    }
+
+    private void EnterDeadState()
+    {
+        _state = PlayerState.Dead;
+        Velocity = Vector2.Zero;
+
+        if (Animator != null && LooksLikePlayerSheet(Texture))
+        {
+            Animator.Play(ClipDeath);
+            Animator.Restart();
+            // Duration: frames * frameTime. Death clip is 6 frames @ 10fps => 0.6s.
+            _deathTimer = 0.7f;
+        }
+        else
+        {
+            _deathTimer = 0.1f;
+        }
+    }
+
+    private static bool LooksLikePlayerSheet(Texture2D texture)
+    {
+        return texture.Width == SheetFrameSize * SheetColumns && texture.Height == SheetFrameSize * SheetRows;
+    }
+
+    private void AddPlayerSheetClips()
+    {
+        // Sheet layout (each frame is 32x32):
+        // Row 0: Idle  (4 frames, cols 0-3)
+        // Row 1: Run   (6 frames, cols 0-5)
+        // Row 2: Shoot (4 frames, cols 0-3)
+        // Row 3: Death (6 frames, cols 0-5)
+        var idleFrames = new List<Rectangle>(4);
+        for (var i = 0; i < 4; i++)
+        {
+            idleFrames.Add(new Rectangle(i * SheetFrameSize, 0 * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+        }
+
+        var runFrames = new List<Rectangle>(6);
+        for (var i = 0; i < 6; i++)
+        {
+            runFrames.Add(new Rectangle(i * SheetFrameSize, 1 * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+        }
+
+        var shootFrames = new List<Rectangle>(4);
+        for (var i = 0; i < 4; i++)
+        {
+            shootFrames.Add(new Rectangle(i * SheetFrameSize, 2 * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+        }
+
+        var deathFrames = new List<Rectangle>(6);
+        for (var i = 0; i < 6; i++)
+        {
+            deathFrames.Add(new Rectangle(i * SheetFrameSize, 3 * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+        }
+
+        Animator!.AddClip(new AnimationClip(ClipIdle, idleFrames, framesPerSecond: 8f, isLooping: true));
+        Animator!.AddClip(new AnimationClip(ClipRun, runFrames, framesPerSecond: 12f, isLooping: true));
+        Animator!.AddClip(new AnimationClip(ClipShoot, shootFrames, framesPerSecond: 12f, isLooping: false));
+        Animator!.AddClip(new AnimationClip(ClipDeath, deathFrames, framesPerSecond: 10f, isLooping: false));
+    }
+
+    public void ApplyPowerUp(PowerUpType type)
+    {
+        switch (type)
+        {
+            case PowerUpType.Health:
+                Heal(2);
+                break;
+            case PowerUpType.RapidFire:
+                _rapidFireTimer = 5f;
+                break;
+            case PowerUpType.ScoreBoost:
+                ScoreBonusAwarded?.Invoke(500);
+                break;
+        }
+    }
+}

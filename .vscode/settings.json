@@ -1,0 +1,11 @@
+{
+    "chat.tools.terminal.autoApprove": {
+        "dotnet run": true,
+        "dotnet restore": true,
+        "dotnet build": true,
+        "Test-Path": true,
+        "Get-Process": true,
+        "Get-CimInstance": true,
+        "Start-Process": true
+    }
+}

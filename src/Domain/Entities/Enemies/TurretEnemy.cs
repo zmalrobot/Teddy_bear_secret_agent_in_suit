@@ -1,0 +1,42 @@
+using System;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using BlipBlopClone.Domain.Factories;
+
+namespace BlipBlopClone.Domain.Entities;
+
+/// <summary>
+/// Stationary enemy that fires a spread of bullets to lock down space.
+/// </summary>
+public sealed class TurretEnemy : Enemy
+{
+    private float _fireTimer;
+
+    public TurretEnemy(Texture2D texture, Vector2 position, Func<Vector2> playerPositionProvider, IBulletFactory bulletFactory)
+        : base(texture, position, playerPositionProvider, bulletFactory, health: 6)
+    {
+        _fireTimer = 0.8f;
+    }
+
+    protected override void UpdateBehavior(GameTime gameTime)
+    {
+        var dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
+        _fireTimer -= dt;
+        if (_fireTimer <= 0f)
+        {
+            _fireTimer = 1.8f;
+            FireSpread();
+        }
+    }
+
+    private void FireSpread()
+    {
+        var baseDirection = DirectionToPlayer();
+        EmitBullet(baseDirection);
+        var left = new Vector2(baseDirection.X, baseDirection.Y);
+        left = Vector2.TransformNormal(left, Matrix.CreateRotationZ(MathHelper.ToRadians(-15f)));
+        var right = Vector2.TransformNormal(baseDirection, Matrix.CreateRotationZ(MathHelper.ToRadians(15f)));
+        EmitBullet(Vector2.Normalize(left));
+        EmitBullet(Vector2.Normalize(right));
+    }
+}

@@ -1,0 +1,51 @@
+using System;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using BlipBlopClone.Domain.Factories;
+
+namespace BlipBlopClone.Domain.Entities;
+
+/// <summary>
+/// Walks back and forth along a horizontal lane while peppering the player with shots.
+/// </summary>
+public sealed class PatrolEnemy : Enemy
+{
+    private readonly float _patrolDistance;
+    private readonly float _moveSpeed;
+    private readonly Vector2 _origin;
+    private float _fireTimer;
+    private int _direction = 1;
+
+    public PatrolEnemy(Texture2D texture, Vector2 position, Func<Vector2> playerPositionProvider, IBulletFactory bulletFactory, float patrolDistance = 160f, float moveSpeed = 110f)
+        : base(texture, position, playerPositionProvider, bulletFactory)
+    {
+        _origin = position;
+        _patrolDistance = patrolDistance;
+        _moveSpeed = moveSpeed;
+        _fireTimer = 1f;
+    }
+
+    protected override void UpdateBehavior(GameTime gameTime)
+    {
+        var dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
+        var targetSpeed = _direction * _moveSpeed;
+        Velocity = new Vector2(MathHelper.Lerp(Velocity.X, targetSpeed, 0.2f), Velocity.Y);
+
+        if (Position.X > _origin.X + _patrolDistance)
+        {
+            _direction = -1;
+        }
+        else if (Position.X < _origin.X - _patrolDistance)
+        {
+            _direction = 1;
+        }
+
+        IsFacingRight = _direction >= 0;
+        _fireTimer -= dt;
+        if (_fireTimer <= 0f)
+        {
+            _fireTimer = 1.4f;
+            EmitBullet(DirectionToPlayer());
+        }
+    }
+}

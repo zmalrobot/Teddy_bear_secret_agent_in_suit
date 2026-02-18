@@ -1,0 +1,308 @@
+using System.Collections.Generic;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using BlipBlopClone.Core;
+using BlipBlopClone.Core.States;
+using BlipBlopClone.Core.Timing;
+using BlipBlopClone.Content;
+using BlipBlopClone.Domain;
+using BlipBlopClone.Domain.Entities;
+using BlipBlopClone.Domain.Factories;
+using BlipBlopClone.Domain.Particles;
+using BlipBlopClone.Domain.PowerUps;
+using BlipBlopClone.Domain.Systems;
+using BlipBlopClone.Presentation.UI;
+
+namespace BlipBlopClone.Presentation.States;
+
+public sealed class PlayingState : IGameState
+{
+    private readonly GameContext _context;
+    private readonly GameStateManager _stateManager;
+    private GameWorld? _world;
+    private HitPauseController? _hitPause;
+    private IBulletFactory? _bulletFactory;
+    private EnemyFactory? _enemyFactory;
+    private PowerUpSystem? _powerUpSystem;
+    private ParticleSystem? _particleSystem;
+    private HudRenderer? _hud;
+    private Texture2D? _playerTexture;
+    private Texture2D? _patrolTexture;
+    private Texture2D? _chargerTexture;
+    private Texture2D? _turretTexture;
+    private Texture2D? _powerUpTexture;
+    private Texture2D? _playerBulletTexture;
+    private Texture2D? _enemyBulletTexture;
+    private Texture2D? _pixelTexture;
+    private SpriteFont? _font;
+    private Player? _player;
+    private int _score;
+    private int _lives;
+    private bool _isGameOver;
+    private readonly Vector2 _spawnPoint = new(96f, 620f);
+    private ParallaxBackground? _background;
+
+    public PlayingState(GameContext context, GameStateManager stateManager)
+    {
+        _context = context;
+        _stateManager = stateManager;
+    }
+
+    public void OnEnter()
+    {
+        _score = 0;
+        _lives = 3;
+        _isGameOver = false;
+
+        CreateRuntimeTextures();
+        _font = SafeLoadFont("Fonts/Default");
+        if (_font != null && _pixelTexture != null)
+        {
+            _hud = new HudRenderer(_font, _pixelTexture);
+        }
+
+        _bulletFactory = new BulletFactory(_playerBulletTexture!, _enemyBulletTexture!);
+        _player = new Player(_playerTexture!, _spawnPoint, _context.InputService, _bulletFactory);
+        _player.BulletFired += OnPlayerBulletFired;
+
+        _particleSystem = new ParticleSystem(_pixelTexture!);
+        _powerUpSystem = new PowerUpSystem(_powerUpTexture!);
+        _enemyFactory = new EnemyFactory(() => _player.Position, _bulletFactory, _patrolTexture!, _chargerTexture!, _turretTexture!);
+        var waveManager = new WaveManager(_enemyFactory);
+        waveManager.LoadWaves(CreateWaves());
+
+        _hitPause = new HitPauseController();
+        _world = new GameWorld(_context.CollisionSystem, _context.AnimationSystem, waveManager, _powerUpSystem, _particleSystem, _hitPause);
+        _world.ScoreAwarded += OnScoreAwarded;
+        _world.EnemyDefeated += OnEnemyDefeated;
+        _world.EnemyDamaged += OnEnemyDamaged;
+        _world.PlayerDamaged += OnPlayerDamaged;
+        _world.PowerUpApplied += OnPowerUpApplied;
+        _world.LoadLevel(_player);
+    }
+
+    public void OnExit()
+    {
+        if (_world != null)
+        {
+            _world.ScoreAwarded -= OnScoreAwarded;
+            _world.EnemyDefeated -= OnEnemyDefeated;
+            _world.EnemyDamaged -= OnEnemyDamaged;
+            _world.PlayerDamaged -= OnPlayerDamaged;
+            _world.PowerUpApplied -= OnPowerUpApplied;
+        }
+
+        if (_player != null)
+        {
+            _player.BulletFired -= OnPlayerBulletFired;
+        }
+
+        DisposeTexture(ref _playerTexture);
+        DisposeTexture(ref _patrolTexture);
+        DisposeTexture(ref _chargerTexture);
+        DisposeTexture(ref _turretTexture);
+        DisposeTexture(ref _powerUpTexture);
+        DisposeTexture(ref _playerBulletTexture);
+        DisposeTexture(ref _enemyBulletTexture);
+        DisposeTexture(ref _pixelTexture);
+
+        if (_background != null)
+        {
+            _background.Dispose();
+            _background = null;
+        }
+    }
+
+    public void Update(GameTime gameTime)
+    {
+        if (_world == null || _isGameOver)
+        {
+            return;
+        }
+
+        _world.Update(gameTime);
+        _context.Camera.SetTarget(_world.Player.Position);
+        _context.Camera.Update(gameTime);
+
+        if (!_world.Player.IsActive)
+        {
+            HandlePlayerDeath();
+        }
+    }
+
+    public void Draw(GameTime gameTime)
+    {
+        if (_world == null)
+        {
+            return;
+        }
+
+        var spriteBatch = _context.SpriteBatch;
+        // Background: draw in screen space (no camera transform), but parallax offsets use camera position.
+        if (_background != null)
+        {
+            spriteBatch.Begin(samplerState: SamplerState.PointClamp);
+            _background.Draw(spriteBatch, _context.Camera.Position);
+            spriteBatch.End();
+        }
+
+        spriteBatch.Begin(transformMatrix: _context.Camera.GetViewMatrix(), samplerState: SamplerState.PointClamp);
+        _world.Draw(spriteBatch);
+        spriteBatch.End();
+
+        if (_hud != null)
+        {
+            spriteBatch.Begin(samplerState: SamplerState.PointClamp);
+            var wave = _world.WaveManager.CurrentWave;
+            var countdown = _world.WaveManager.GetCountdown();
+            _hud.Draw(spriteBatch, _world.Player, _score, _lives, wave, countdown);
+            spriteBatch.End();
+        }
+    }
+
+    private void HandlePlayerDeath()
+    {
+        if (_world == null)
+        {
+            return;
+        }
+
+        _lives--;
+        if (_lives > 0)
+        {
+            _world.Player.Respawn(_spawnPoint);
+            _context.Camera.Shake(6f, 0.2f);
+            _hitPause?.Reset();
+        }
+        else
+        {
+            _isGameOver = true;
+            _stateManager.Change(new GameOverState(_context, _stateManager, _score));
+        }
+    }
+
+    private void OnScoreAwarded(int points)
+    {
+        _score += points;
+    }
+
+    private void OnEnemyDefeated(Vector2 position)
+    {
+        _context.SoundManager.PlaySoundEffect("enemy_down");
+        _context.Camera.Shake(8f, 0.2f);
+    }
+
+    private void OnEnemyDamaged(Vector2 position)
+    {
+        _context.Camera.Shake(4f, 0.08f);
+    }
+
+    private void OnPlayerDamaged(Vector2 direction)
+    {
+        _context.SoundManager.PlaySoundEffect("player_hit");
+        _context.Camera.Shake(6f, 0.18f);
+    }
+
+    private void OnPowerUpApplied(PowerUpType type)
+    {
+        _context.SoundManager.PlaySoundEffect("power_up");
+    }
+
+    private void OnPlayerBulletFired(Bullet bullet)
+    {
+        _context.SoundManager.PlaySoundEffect("player_shoot");
+    }
+
+    private void CreateRuntimeTextures()
+    {
+        // Fully procedural placeholder art (no MGCB pipeline, no external assets required).
+        _playerTexture = ProceduralSpriteBuilder.CreatePlayerSheet(_context.GraphicsDevice);
+
+        // Keep enemies/powerups/bullets procedural for now.
+        // Enemy sheet exists, but enemies currently treat their texture size as their sprite; keep simple sized textures.
+        _patrolTexture = CreateSolidTexture(Color.DarkRed, 24, 32);
+        _chargerTexture = CreateSolidTexture(Color.Firebrick, 26, 34);
+        _turretTexture = CreateSolidTexture(Color.DarkSlateBlue, 28, 28);
+        _powerUpTexture = CreateSolidTexture(Color.LightGreen, 16, 16);
+
+        // Bullet sheet exists; we still use small textures for bullets.
+        _playerBulletTexture = CreateSolidTexture(Color.Yellow, 8, 3);
+        _enemyBulletTexture = CreateSolidTexture(Color.OrangeRed, 7, 3);
+        _pixelTexture = CreateSolidTexture(Color.White, 1, 1);
+
+        BuildBackground();
+    }
+
+    private void BuildBackground()
+    {
+        _background?.Dispose();
+        _background = new ParallaxBackground();
+
+        var gradient = ProceduralSpriteBuilder.CreateGradientBackground(_context.GraphicsDevice);
+        var clouds = ProceduralSpriteBuilder.CreateParallaxClouds(_context.GraphicsDevice);
+        var city = ProceduralSpriteBuilder.CreateCityLayer(_context.GraphicsDevice);
+        var pipes = ProceduralSpriteBuilder.CreateForegroundPipes(_context.GraphicsDevice);
+
+        _background.AddLayer(gradient, scrollFactor: 0.02f, baseOffset: Vector2.Zero, tint: Color.White);
+        _background.AddLayer(clouds, scrollFactor: 0.08f, baseOffset: new Vector2(0f, -10f), tint: Color.White);
+        _background.AddLayer(city, scrollFactor: 0.18f, baseOffset: new Vector2(0f, 0f), tint: Color.White);
+        _background.AddLayer(pipes, scrollFactor: 0.30f, baseOffset: new Vector2(0f, 0f), tint: Color.White);
+    }
+
+    private Texture2D CreateSolidTexture(Color color, int width, int height)
+    {
+        var texture = new Texture2D(_context.GraphicsDevice, width, height);
+        var data = new Color[width * height];
+        for (var i = 0; i < data.Length; i++)
+        {
+            data[i] = color;
+        }
+
+        texture.SetData(data);
+        return texture;
+    }
+
+    private IEnumerable<WaveDefinition> CreateWaves()
+    {
+        yield return new WaveDefinition(3f, new[]
+        {
+            new EnemySpawn(EnemyType.Patrol, new Vector2(520f, 620f)),
+            new EnemySpawn(EnemyType.Patrol, new Vector2(720f, 620f))
+        });
+
+        yield return new WaveDefinition(4f, new[]
+        {
+            new EnemySpawn(EnemyType.Charger, new Vector2(600f, 620f)),
+            new EnemySpawn(EnemyType.Patrol, new Vector2(820f, 620f)),
+            new EnemySpawn(EnemyType.Patrol, new Vector2(400f, 620f))
+        });
+
+        yield return new WaveDefinition(5f, new[]
+        {
+            new EnemySpawn(EnemyType.Turret, new Vector2(900f, 580f)),
+            new EnemySpawn(EnemyType.Charger, new Vector2(500f, 620f)),
+            new EnemySpawn(EnemyType.Patrol, new Vector2(650f, 620f))
+        });
+    }
+
+    private void DisposeTexture(ref Texture2D? texture)
+    {
+        if (texture != null)
+        {
+            texture.Dispose();
+            texture = null;
+        }
+    }
+
+    private SpriteFont? SafeLoadFont(string assetName)
+    {
+        try
+        {
+            return _context.Content.Load<SpriteFont>(assetName);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}

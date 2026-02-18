@@ -1,0 +1,91 @@
+using System.Collections.Generic;
+using Microsoft.Xna.Framework;
+using BlipBlopClone.Domain.Entities;
+using BlipBlopClone.Domain.Factories;
+
+namespace BlipBlopClone.Domain.Systems;
+
+public sealed class WaveManager
+{
+    private readonly Queue<WaveDefinition> _waves = new();
+    private readonly EnemyFactory _enemyFactory;
+    private float _countdown;
+
+    public int CurrentWave { get; private set; }
+    public bool HasWaves => _waves.Count > 0 || CurrentWave > 0;
+
+    public WaveManager(EnemyFactory enemyFactory)
+    {
+        _enemyFactory = enemyFactory;
+        _countdown = 2f;
+    }
+
+    public void LoadWaves(IEnumerable<WaveDefinition> definitions)
+    {
+        _waves.Clear();
+        foreach (var def in definitions)
+        {
+            _waves.Enqueue(def);
+        }
+        CurrentWave = 0;
+        _countdown = 2f;
+    }
+
+    public IEnumerable<Enemy> Update(GameTime gameTime, int activeEnemyCount)
+    {
+        var spawned = new List<Enemy>();
+        if (activeEnemyCount > 0)
+        {
+            _countdown = 2f;
+            return spawned;
+        }
+
+        if (_waves.Count == 0)
+        {
+            _countdown = 0f;
+            return spawned;
+        }
+
+        _countdown -= (float)gameTime.ElapsedGameTime.TotalSeconds;
+        if (_countdown > 0f)
+        {
+            return spawned;
+        }
+
+        CurrentWave++;
+        var wave = _waves.Dequeue();
+        foreach (var spawn in wave.Spawns)
+        {
+            spawned.Add(_enemyFactory.Create(spawn.Type, spawn.Position));
+        }
+
+        _countdown = wave.DelayAfterWave;
+        return spawned;
+    }
+
+    public float GetCountdown() => MathHelper.Max(0f, _countdown);
+}
+
+public sealed class WaveDefinition
+{
+    public WaveDefinition(float delayAfterWave, IEnumerable<EnemySpawn> spawns)
+    {
+        DelayAfterWave = delayAfterWave;
+        Spawns = new List<EnemySpawn>(spawns);
+    }
+
+    public float DelayAfterWave { get; }
+    public IReadOnlyList<EnemySpawn> Spawns { get; }
+}
+
+public sealed class EnemySpawn
+{
+    public EnemySpawn(EnemyType type, Vector2 position)
+    {
+        Type = type;
+        Position = position;
+    }
+
+    public EnemyType Type { get; }
+    public Vector2 Position { get; }
+}
