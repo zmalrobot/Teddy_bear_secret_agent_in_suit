@@ -8,7 +8,7 @@ namespace BlipBlopClone.Domain.Entities;
 
 public abstract class Enemy : Entity
 {
-    private const float RenderScale = 5f;
+    private const float RenderScale = 4f;
     private const string ClipIdle = "idle";
     private const string ClipWalk = "walk";
     private const string ClipAttack = "attack";
