@@ -21,18 +21,22 @@ public sealed class ParallaxBackground : IDisposable
         var viewport = spriteBatch.GraphicsDevice.Viewport;
         foreach (var layer in _layers)
         {
+            var scale = layer.Texture.Height > 0 && layer.Texture.Height < viewport.Height
+                ? viewport.Height / (float)layer.Texture.Height
+                : 1f;
+
             var baseOffset = layer.BaseOffset;
             if (layer.AlignToBottom)
             {
-                baseOffset = new Vector2(baseOffset.X, viewport.Height - layer.Texture.Height + baseOffset.Y);
+                baseOffset = new Vector2(baseOffset.X, viewport.Height - layer.Texture.Height * scale + baseOffset.Y);
             }
 
             var offset = baseOffset - cameraTopLeft * layer.ScrollFactor;
-            DrawTiled(spriteBatch, layer.Texture, offset, layer.Tint);
+            DrawTiled(spriteBatch, layer.Texture, offset, layer.Tint, scale);
         }
     }
 
-    private static void DrawTiled(SpriteBatch spriteBatch, Texture2D texture, Vector2 offset, Color tint)
+    private static void DrawTiled(SpriteBatch spriteBatch, Texture2D texture, Vector2 offset, Color tint, float scale)
     {
         var viewport = spriteBatch.GraphicsDevice.Viewport;
 
@@ -43,18 +47,26 @@ public sealed class ParallaxBackground : IDisposable
             return;
         }
 
-        var startX = (int)MathF.Floor((0 - offset.X) / texW) - 1;
-        var endX = (int)MathF.Floor((viewport.Width - offset.X) / texW) + 1;
-        var startY = (int)MathF.Floor((0 - offset.Y) / texH) - 1;
-        var endY = (int)MathF.Floor((viewport.Height - offset.Y) / texH) + 1;
-
-        for (var y = startY; y <= endY; y++)
+        // Tile horizontally, but do not tile vertically.
+        // Many layers (especially procedural 512x256 textures) look wrong when repeated in Y ("stacked" 3x).
+        var scaledW = texW * scale;
+        var scaledH = texH * scale;
+        if (scaledW <= 0f || scaledH <= 0f)
         {
-            for (var x = startX; x <= endX; x++)
-            {
-                var pos = new Vector2(x * texW, y * texH) + offset;
-                spriteBatch.Draw(texture, pos, null, tint);
-            }
+            return;
+        }
+
+        var startX = (int)MathF.Floor((0 - offset.X) / scaledW) - 1;
+        var endX = (int)MathF.Floor((viewport.Width - offset.X) / scaledW) + 1;
+
+        for (var x = startX; x <= endX; x++)
+        {
+            var pos = new Vector2(x * scaledW + offset.X, offset.Y);
+            spriteBatch.Draw(
+                texture,
+                destinationRectangle: new Rectangle((int)MathF.Round(pos.X), (int)MathF.Round(pos.Y), (int)MathF.Ceiling(scaledW), (int)MathF.Ceiling(scaledH)),
+                sourceRectangle: null,
+                color: tint);
         }
     }
 
