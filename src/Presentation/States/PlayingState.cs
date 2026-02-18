@@ -180,7 +180,7 @@ public sealed class PlayingState : IGameState
                 progressPercent = (int)MathHelper.Clamp(ratio * 100f, 0f, 100f);
             }
 
-            _hud.Draw(spriteBatch, _world.Player, levelName, progressPercent, pauseHint);
+            _hud.Draw(spriteBatch, _world.Player, _lives, levelName, progressPercent, pauseHint);
             spriteBatch.End();
         }
     }

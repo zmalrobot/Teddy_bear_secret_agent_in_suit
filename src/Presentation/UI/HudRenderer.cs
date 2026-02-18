@@ -20,6 +20,7 @@ public sealed class HudRenderer
     public void Draw(
         SpriteBatch spriteBatch,
         Player player,
+        int lives,
         string levelName,
         int progressPercent,
         string pauseHint)
@@ -32,11 +33,16 @@ public sealed class HudRenderer
         // Top-left: pause indicator.
         _font.DrawString(spriteBatch, pauseHint, new Vector2(padding, topY), Color.LightGray, scale);
 
-        // Top-center: player life.
+        // Top-center: player life + available lives.
         var hpFormat = _loc.T("hud.hp", "HP: {0}/{1}");
         var hpText = SafeFormat(hpFormat, player.Health, player.MaxHitPoints);
-        var hpSize = _font.MeasureString(hpText, scale);
-        _font.DrawString(spriteBatch, hpText, new Vector2((viewport.Width - hpSize.X) / 2f, topY), Color.White, scale);
+
+        var livesFormat = _loc.T("hud.lives", "Lives: {0}");
+        var livesText = SafeFormat(livesFormat, lives);
+
+        var centerText = $"{hpText}  {livesText}";
+        var centerSize = _font.MeasureString(centerText, scale);
+        _font.DrawString(spriteBatch, centerText, new Vector2((viewport.Width - centerSize.X) / 2f, topY), Color.White, scale);
 
         // Top-right: current level name.
         var levelSize = _font.MeasureString(levelName, scale);
