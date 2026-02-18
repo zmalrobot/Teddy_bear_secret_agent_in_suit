@@ -68,7 +68,10 @@ public sealed class LevelSelectState : IGameState
             if (_selectedIndex < _levels.Length)
             {
                 var level = _levels[_selectedIndex];
-                _stateManager.Change(new PlayingState(_context, _stateManager, level));
+                if (level.LevelAvaiable)
+                {
+                    _stateManager.Change(new PlayingState(_context, _stateManager, level));
+                }
             }
             else
             {
@@ -110,7 +113,10 @@ public sealed class LevelSelectState : IGameState
         for (var i = 0; i < _levels.Length; i++)
         {
             var label = $"{_levels[i].LevelOrder:00} {_levels[i].LevelName}";
-            var color = i == _selectedIndex ? Color.Yellow : Color.White;
+            var isAvailable = _levels[i].LevelAvaiable;
+            var color = isAvailable
+                ? (i == _selectedIndex ? Color.Yellow : Color.White)
+                : (i == _selectedIndex ? Color.DarkGray : Color.Gray);
             var size = _font.MeasureString(label, 3);
             _font.DrawString(spriteBatch, label, new Vector2((viewport.Width - size.X) / 2f, baseY + i * 50f), color, 3);
         }

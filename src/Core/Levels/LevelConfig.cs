@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace BlipBlopClone.Core.Levels;
 
 public sealed class LevelConfig
@@ -15,4 +17,10 @@ public sealed class LevelConfig
     /// Music file path (relative to Content root), e.g. "Music/Battleground01.wav".
     /// </summary>
     public string LevelMusic { get; set; } = string.Empty;
+
+    // NOTE: The name is intentionally spelled to match the requested JSON schema.
+    public bool LevelAvaiable { get; set; } = false;
+
+    [JsonIgnore]
+    public string? SourceFilePath { get; set; }
 }

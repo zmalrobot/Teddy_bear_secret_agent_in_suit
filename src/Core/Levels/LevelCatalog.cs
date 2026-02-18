@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace BlipBlopClone.Core.Levels;
 
@@ -43,10 +44,18 @@ public static class LevelCatalog
             }
         }
 
-        return levels
+        var ordered = levels
             .OrderBy(l => l.LevelOrder)
             .ThenBy(l => l.LevelName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
+
+        // The first level is always available.
+        if (ordered.Length > 0)
+        {
+            ordered[0].LevelAvaiable = true;
+        }
+
+        return ordered;
     }
 
     public static LevelConfig? GetFirstLevelOrNull()
@@ -65,6 +74,8 @@ public static class LevelCatalog
             {
                 return null;
             }
+
+            config.SourceFilePath = filePath;
 
             // Minimal validation
             if (config.LevelOrder <= 0)
@@ -87,6 +98,51 @@ public static class LevelCatalog
         catch
         {
             return null;
+        }
+    }
+
+    public static bool TrySetLevelAvaiable(LevelConfig? level, bool value)
+    {
+        if (level == null)
+        {
+            return false;
+        }
+
+        // First level is always available.
+        if (level.LevelOrder <= 1)
+        {
+            level.LevelAvaiable = true;
+            return true;
+        }
+
+        var path = level.SourceFilePath;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            return false;
+        }
+
+        try
+        {
+            var node = JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
+            if (node == null)
+            {
+                return false;
+            }
+
+            node["LevelAvaiable"] = value;
+
+            var output = node.ToJsonString(new JsonSerializerOptions
+            {
+                WriteIndented = true
+            });
+
+            File.WriteAllText(path, output);
+            level.LevelAvaiable = value;
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 }

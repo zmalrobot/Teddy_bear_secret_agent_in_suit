@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Core;
 using BlipBlopClone.Core.States;
 using BlipBlopClone.Presentation.UI;
+using BlipBlopClone.Core.Levels;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -13,22 +14,27 @@ public sealed class PauseState : IGameState
 {
     private readonly GameContext _context;
     private readonly GameStateManager _stateManager;
+    private readonly LevelConfig? _level;
     private Texture2D? _overlayTexture;
     private PixelFont? _font;
     private int _selectedIndex;
     private bool _suppressInputOnce;
+    private string? _statusText;
+    private double _statusTimeRemaining;
 
     private static readonly string[] Options =
     {
         "Resume",
+        "Save",
         "Main Menu",
         "Quit"
     };
 
-    public PauseState(GameContext context, GameStateManager stateManager)
+    public PauseState(GameContext context, GameStateManager stateManager, LevelConfig? level)
     {
         _context = context;
         _stateManager = stateManager;
+        _level = level;
     }
 
     public void OnEnter()
@@ -38,6 +44,8 @@ public sealed class PauseState : IGameState
         _font = new PixelFont(_context.GraphicsDevice);
         _selectedIndex = 0;
         _suppressInputOnce = true;
+        _statusText = null;
+        _statusTimeRemaining = 0;
     }
 
     public void OnExit()
@@ -51,6 +59,16 @@ public sealed class PauseState : IGameState
 
     public void Update(GameTime gameTime)
     {
+        if (_statusTimeRemaining > 0)
+        {
+            _statusTimeRemaining -= gameTime.ElapsedGameTime.TotalSeconds;
+            if (_statusTimeRemaining <= 0)
+            {
+                _statusText = null;
+                _statusTimeRemaining = 0;
+            }
+        }
+
         if (_suppressInputOnce)
         {
             // Avoid immediately closing the pause menu from the same ESC keypress that opened it.
@@ -76,11 +94,18 @@ public sealed class PauseState : IGameState
                     _stateManager.Pop();
                     break;
                 case 1:
+                    {
+                        var ok = LevelCatalog.TrySetLevelAvaiable(_level, true);
+                        _statusText = ok ? "Saved" : "Save failed";
+                        _statusTimeRemaining = 1.5;
+                        break;
+                    }
+                case 2:
                     // Remove pause, then replace gameplay with the intro menu.
                     _stateManager.Pop();
                     _stateManager.Change(new IntroMenuState(_context, _stateManager));
                     break;
-                case 2:
+                case 3:
                     _context.ExitGame();
                     break;
             }
@@ -109,6 +134,11 @@ public sealed class PauseState : IGameState
 
             var hint = "UP/DOWN + ENTER  |  ESC RESUME";
             _font.DrawString(spriteBatch, hint, new Vector2(18f, viewport.Height - 40f), Color.LightGray, 2);
+
+            if (!string.IsNullOrWhiteSpace(_statusText))
+            {
+                _font.DrawString(spriteBatch, _statusText, new Vector2(18f, viewport.Height - 70f), Color.LightGray, 2);
+            }
 
             var baseY = 260f;
             for (var i = 0; i < Options.Length; i++)

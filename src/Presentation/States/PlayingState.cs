@@ -22,6 +22,8 @@ public sealed class PlayingState : IGameState
     private readonly GameContext _context;
     private readonly GameStateManager _stateManager;
     private readonly LevelConfig? _level;
+
+    public LevelConfig? Level => _level;
     private GameWorld? _world;
     private HitPauseController? _hitPause;
     private IBulletFactory? _bulletFactory;

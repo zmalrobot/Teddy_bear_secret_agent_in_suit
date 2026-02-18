@@ -91,9 +91,9 @@ public class Game1 : Game
 
         if (_inputService.IsPausePressed())
         {
-            if (_stateManager.Peek() is PlayingState)
+            if (_stateManager.Peek() is PlayingState playing)
             {
-                _stateManager.Push(new PauseState(_context!, _stateManager));
+                _stateManager.Push(new PauseState(_context!, _stateManager, playing.Level));
             }
         }
 
