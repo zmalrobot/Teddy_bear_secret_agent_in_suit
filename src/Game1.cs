@@ -89,7 +89,7 @@ public class Game1 : Game
         _soundManager.SetVolumes(_settings.MasterVolume, _settings.MusicVolume);
         _soundManager.Enabled = _settings.AudioEnabled;
         _context = new GameContext(Content, _graphics, GraphicsDevice, Window, _spriteBatch, _inputService, _camera, _collisionSystem, _animationSystem, _soundManager, _localization, Exit, _settings);
-        _stateManager.Push(new IntroMenuState(_context, _stateManager));
+        _stateManager.Push(new LoadingState(_context, _stateManager));
     }
 
     protected override void Update(GameTime gameTime)
