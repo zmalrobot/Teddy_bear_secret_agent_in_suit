@@ -340,9 +340,7 @@ public sealed class Player : Entity
         _fireBuffer = 0f;
         var direction = IsFacingRight ? Vector2.UnitX : -Vector2.UnitX;
 
-        var renderWidth = (Animator != null && Animator.CurrentFrame != Rectangle.Empty) ? Animator.CurrentFrame.Width : Texture.Width;
-        var renderHeight = (Animator != null && Animator.CurrentFrame != Rectangle.Empty) ? Animator.CurrentFrame.Height : Texture.Height;
-        var spawnPosition = Position + new Vector2(renderWidth * RenderScale * 0.85f, renderHeight * RenderScale * 0.35f);
+        var spawnPosition = GetGunMuzzleWorldPosition();
         var bullet = _bulletFactory.CreatePlayerBullet(spawnPosition, direction);
         BulletFired?.Invoke(bullet);
 
@@ -359,6 +357,28 @@ public sealed class Player : Entity
                 Animator.Restart();
             }
         }
+    }
+
+    private Vector2 GetGunMuzzleWorldPosition()
+    {
+        // Match DrawGunOverlay() positioning so bullets appear to exit from the gun sprite.
+        var frame = Animator?.CurrentFrame ?? Rectangle.Empty;
+        var frameWidth = frame != Rectangle.Empty ? frame.Width : SheetFrameSize;
+        var frameHeight = frame != Rectangle.Empty ? frame.Height : SheetFrameSize;
+
+        var anchorX = IsFacingRight
+            ? GunAnchorX
+            : Math.Max(0, frameWidth - GunAnchorX - GunNominalWidth);
+        var anchorY = Math.Clamp(GunAnchorY, 0, Math.Max(0, frameHeight - 1));
+
+        var gunLeftX = Position.X + anchorX * RenderScale;
+        var gunTopY = Position.Y + anchorY * RenderScale;
+        var gunWidth = GunNominalWidth * RenderScale;
+        var gunHeight = GunNominalHeight * RenderScale;
+
+        var muzzleX = IsFacingRight ? (gunLeftX + gunWidth) : gunLeftX;
+        var muzzleY = gunTopY + gunHeight * 0.5f;
+        return new Vector2(muzzleX, muzzleY);
     }
 
     public override void TakeDamage(int amount, Vector2? hitDirection = null)
