@@ -10,7 +10,8 @@ namespace BlipBlopClone.Domain.Entities;
 
 public sealed class Player : Entity
 {
-    private const float MaxSpeed = 260f;
+    private const float WalkMaxSpeed = 180f;
+    private const float RunMaxSpeed = 280f;
     private const float Acceleration = 1800f;
     private const float Friction = 2200f;
     private const float JumpStrength = 420f;
@@ -37,17 +38,21 @@ public sealed class Player : Entity
     private enum PlayerState
     {
         Idle,
+        Walk,
         Run,
+        Jump,
         Shoot,
         Dead
     }
 
     private const int SheetFrameSize = 32;
     private const int SheetColumns = 6;
-    private const int SheetRows = 4;
+    private const int SheetRows = 5;
 
     private const string ClipIdle = "idle";
+    private const string ClipWalk = "walk";
     private const string ClipRun = "run";
+    private const string ClipJump = "jump";
     private const string ClipShoot = "shoot";
     private const string ClipDeath = "death";
 
@@ -170,6 +175,8 @@ public sealed class Player : Entity
     private void HandleMovement(float dt)
     {
         var movement = _input.ReadMovement();
+        var wantsRun = _input.IsRunHeld() && Math.Abs(movement.X) > 0.01f;
+        var maxSpeed = wantsRun ? RunMaxSpeed : WalkMaxSpeed;
 
         // Horizontal acceleration + friction.
         var vx = Velocity.X;
@@ -187,12 +194,12 @@ public sealed class Player : Entity
                 vx = newAbs * sign;
             }
 
-            vx = MathHelper.Clamp(vx, -MaxSpeed, MaxSpeed);
+            vx = MathHelper.Clamp(vx, -maxSpeed, maxSpeed);
         }
         else
         {
             // While in knockback, ease back to input control gradually.
-            var target = movement.X * MaxSpeed;
+            var target = movement.X * maxSpeed;
             vx = MathHelper.Lerp(vx, target, 8f * dt);
         }
 
@@ -321,18 +328,38 @@ public sealed class Player : Entity
             return;
         }
 
+        // In-air state has priority unless we're playing the Shoot clip.
+        var airborne = !_isGrounded;
+
         // Shoot state persists until its animation finishes.
         if (_state == PlayerState.Shoot)
         {
             if (Animator == null || !LooksLikePlayerSheet(Texture) || Animator.IsFinished)
             {
-                _state = Math.Abs(Velocity.X) > 5f ? PlayerState.Run : PlayerState.Idle;
+                if (airborne)
+                {
+                    _state = PlayerState.Jump;
+                }
+                else
+                {
+                    _state = DetermineGroundState();
+                }
             }
 
             return;
         }
 
-        _state = Math.Abs(Velocity.X) > 5f ? PlayerState.Run : PlayerState.Idle;
+        _state = airborne ? PlayerState.Jump : DetermineGroundState();
+    }
+
+    private PlayerState DetermineGroundState()
+    {
+        if (Math.Abs(Velocity.X) <= 5f)
+        {
+            return PlayerState.Idle;
+        }
+
+        return _input.IsRunHeld() ? PlayerState.Run : PlayerState.Walk;
     }
 
     private void UpdateAnimation()
@@ -344,8 +371,14 @@ public sealed class Player : Entity
 
         switch (_state)
         {
+            case PlayerState.Walk:
+                Animator.Play(ClipWalk);
+                break;
             case PlayerState.Run:
                 Animator.Play(ClipRun);
+                break;
+            case PlayerState.Jump:
+                Animator.Play(ClipJump);
                 break;
             case PlayerState.Shoot:
                 // Already kicked when firing; keep it.
@@ -387,35 +420,44 @@ public sealed class Player : Entity
     {
         // Sheet layout (each frame is 32x32):
         // Row 0: Idle  (4 frames, cols 0-3)
-        // Row 1: Run   (6 frames, cols 0-5)
-        // Row 2: Shoot (4 frames, cols 0-3)
-        // Row 3: Death (6 frames, cols 0-5)
+        // Row 1: Walk/Run (6 frames, cols 0-5)
+        // Row 2: Jump (6 frames, cols 0-5)
+        // Row 3: Shoot (4 frames, cols 0-3)
+        // Row 4: Death (6 frames, cols 0-5)
         var idleFrames = new List<Rectangle>(4);
         for (var i = 0; i < 4; i++)
         {
             idleFrames.Add(new Rectangle(i * SheetFrameSize, 0 * SheetFrameSize, SheetFrameSize, SheetFrameSize));
         }
 
-        var runFrames = new List<Rectangle>(6);
+        var locomotionFrames = new List<Rectangle>(6);
         for (var i = 0; i < 6; i++)
         {
-            runFrames.Add(new Rectangle(i * SheetFrameSize, 1 * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+            locomotionFrames.Add(new Rectangle(i * SheetFrameSize, 1 * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+        }
+
+        var jumpFrames = new List<Rectangle>(6);
+        for (var i = 0; i < 6; i++)
+        {
+            jumpFrames.Add(new Rectangle(i * SheetFrameSize, 2 * SheetFrameSize, SheetFrameSize, SheetFrameSize));
         }
 
         var shootFrames = new List<Rectangle>(4);
         for (var i = 0; i < 4; i++)
         {
-            shootFrames.Add(new Rectangle(i * SheetFrameSize, 2 * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+            shootFrames.Add(new Rectangle(i * SheetFrameSize, 3 * SheetFrameSize, SheetFrameSize, SheetFrameSize));
         }
 
         var deathFrames = new List<Rectangle>(6);
         for (var i = 0; i < 6; i++)
         {
-            deathFrames.Add(new Rectangle(i * SheetFrameSize, 3 * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+            deathFrames.Add(new Rectangle(i * SheetFrameSize, 4 * SheetFrameSize, SheetFrameSize, SheetFrameSize));
         }
 
         Animator!.AddClip(new AnimationClip(ClipIdle, idleFrames, framesPerSecond: 8f, isLooping: true));
-        Animator!.AddClip(new AnimationClip(ClipRun, runFrames, framesPerSecond: 12f, isLooping: true));
+        Animator!.AddClip(new AnimationClip(ClipWalk, locomotionFrames, framesPerSecond: 8f, isLooping: true));
+        Animator!.AddClip(new AnimationClip(ClipRun, locomotionFrames, framesPerSecond: 12f, isLooping: true));
+        Animator!.AddClip(new AnimationClip(ClipJump, jumpFrames, framesPerSecond: 10f, isLooping: true));
         Animator!.AddClip(new AnimationClip(ClipShoot, shootFrames, framesPerSecond: 12f, isLooping: false));
         Animator!.AddClip(new AnimationClip(ClipDeath, deathFrames, framesPerSecond: 10f, isLooping: false));
     }

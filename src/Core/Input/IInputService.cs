@@ -6,6 +6,7 @@ public interface IInputService
 {
     void Update();
     Vector2 ReadMovement();
+    bool IsRunHeld();
     bool IsJumpPressed();
     bool IsFireDown();
     bool IsFirePressed();

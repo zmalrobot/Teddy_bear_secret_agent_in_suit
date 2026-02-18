@@ -16,7 +16,7 @@ public static class PlayerSpriteSheetBuilder
 
     // Expected by Player.cs: 6 columns x 4 rows of 32x32.
     private const int SheetColumns = 6;
-    private const int SheetRows = 4;
+    private const int SheetRows = 5;
 
     public static bool TryBuildFromFolder(GraphicsDevice graphicsDevice, string spritesFolder, out Texture2D? texture)
     {
@@ -57,6 +57,7 @@ public static class PlayerSpriteSheetBuilder
     {
         var idlePath = PickFirstExisting(spritesFolder, "Idle.png");
         var walkPath = PickFirstExisting(spritesFolder, "Walk.png", "Run.png");
+        var jumpPath = PickFirstExisting(spritesFolder, "Jump.png", "Jump_1.png", "Jump_2.png");
         var shootPath = PickFirstExisting(spritesFolder, "Shoot.png", "Shot_1.png", "Shot_2.png", "Attack_1.png", "Attack_2.png");
         var deathPath = PickFirstExisting(spritesFolder, "Dead.png", "Death.png");
 
@@ -65,15 +66,19 @@ public static class PlayerSpriteSheetBuilder
             return false;
         }
 
+        jumpPath ??= idlePath;
+
         using var idle = Image.Load<Rgba32>(idlePath);
         using var walk = Image.Load<Rgba32>(walkPath);
+        using var jump = Image.Load<Rgba32>(jumpPath);
         using var shoot = Image.Load<Rgba32>(shootPath);
         using var death = Image.Load<Rgba32>(deathPath);
 
         BlitRowFromStrip(sheet, idle, rowIndex: 0, requiredFrames: 4);
         BlitRowFromStrip(sheet, walk, rowIndex: 1, requiredFrames: 6);
-        BlitRowFromStrip(sheet, shoot, rowIndex: 2, requiredFrames: 4);
-        BlitRowFromStrip(sheet, death, rowIndex: 3, requiredFrames: 6);
+        BlitRowFromStrip(sheet, jump, rowIndex: 2, requiredFrames: 6);
+        BlitRowFromStrip(sheet, shoot, rowIndex: 3, requiredFrames: 4);
+        BlitRowFromStrip(sheet, death, rowIndex: 4, requiredFrames: 6);
         return true;
     }
 
@@ -84,6 +89,7 @@ public static class PlayerSpriteSheetBuilder
         var idle = PickNumberedFrames(spritesFolder, "Idle");
         var run = PickNumberedFrames(spritesFolder, "Run");
         var walk = PickNumberedFrames(spritesFolder, "Walk");
+        var jump = PickNumberedFrames(spritesFolder, "Jump");
         var shoot = PickNumberedFrames(spritesFolder, "Shoot");
         if (shoot.Count == 0)
         {
@@ -116,13 +122,16 @@ public static class PlayerSpriteSheetBuilder
             return false;
         }
 
+        var jumpFallback = jump.Count > 0 ? jump : idle;
+
         var shootFallback = shoot.Count > 0 ? shoot : runOrWalk;
         var deathFallback = death.Count > 0 ? death : idle;
 
         BlitRowFromFrames(sheet, idle, rowIndex: 0, requiredFrames: 4);
         BlitRowFromFrames(sheet, runOrWalk, rowIndex: 1, requiredFrames: 6);
-        BlitRowFromFrames(sheet, shootFallback, rowIndex: 2, requiredFrames: 4);
-        BlitRowFromFrames(sheet, deathFallback, rowIndex: 3, requiredFrames: 6);
+        BlitRowFromFrames(sheet, jumpFallback, rowIndex: 2, requiredFrames: 6);
+        BlitRowFromFrames(sheet, shootFallback, rowIndex: 3, requiredFrames: 4);
+        BlitRowFromFrames(sheet, deathFallback, rowIndex: 4, requiredFrames: 6);
         return true;
     }
 

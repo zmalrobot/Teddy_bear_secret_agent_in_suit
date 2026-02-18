@@ -33,7 +33,7 @@ public static class ProceduralSpriteBuilder
         const int frameWidth = 32;
         const int frameHeight = 32;
         const int columns = 6;
-        const int rows = 4;
+        const int rows = 5;
         var texture = new Texture2D(device, frameWidth * columns, frameHeight * rows);
         var data = CreateFilledArray(texture.Width, texture.Height, Color.Transparent);
 
@@ -281,9 +281,10 @@ public static class ProceduralSpriteBuilder
     {
         // Rows:
         // 0: Idle  (4 frames, cols 0-3)
-        // 1: Run   (6 frames, cols 0-5)
-        // 2: Shoot (4 frames, cols 0-3)
-        // 3: Death (6 frames, cols 0-5)
+        // 1: Walk/Run (6 frames, cols 0-5)
+        // 2: Jump (6 frames, cols 0-5)
+        // 3: Shoot (4 frames, cols 0-3)
+        // 4: Death (6 frames, cols 0-5)
 
         var outline = VoidBlack;
         var suit = SteelBlue;
@@ -312,11 +313,18 @@ public static class ProceduralSpriteBuilder
         }
         else if (row == 1)
         {
-            // Run: forward lean and bob.
+            // Walk/Run: forward lean and bob.
             lean = 1;
             breath = column is 1 or 2 ? 1 : 0;
         }
         else if (row == 2)
+        {
+            // Jump: lift, less lean.
+            lean = 0;
+            breath = -1;
+            swayY = column is 1 or 2 ? -1 : 0;
+        }
+        else if (row == 3)
         {
             // Shoot: 0 aim, 1 fire, 2 recoil, 3 recover.
             if (column == 2)
@@ -327,7 +335,7 @@ public static class ProceduralSpriteBuilder
         }
 
         // Death: frame 3+ draws a prone pose instead of the standing template.
-        if (row == 3 && column >= 3)
+        if (row == 4 && column >= 3)
         {
             var proneShift = column - 3;
             var baseX = frame.X + 6 + proneShift;
@@ -359,7 +367,7 @@ public static class ProceduralSpriteBuilder
             return;
         }
 
-        if (row == 3)
+        if (row == 4)
         {
             // Death stagger frames 0..2
             lean = -1 - column;

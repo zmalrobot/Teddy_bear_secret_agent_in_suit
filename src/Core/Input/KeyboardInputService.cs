@@ -34,6 +34,8 @@ public sealed class KeyboardInputService : IInputService
         return direction;
     }
 
+    public bool IsRunHeld() => IsKeyDown(Keys.LeftShift) || IsKeyDown(Keys.RightShift);
+
     public bool IsJumpPressed() => IsNewKeyPress(Keys.Space) || IsNewKeyPress(Keys.W) || IsNewKeyPress(Keys.Up);
 
     public bool IsFireDown() => IsKeyDown(Keys.LeftControl) || IsKeyDown(Keys.Z) || IsKeyDown(Keys.LeftAlt);
