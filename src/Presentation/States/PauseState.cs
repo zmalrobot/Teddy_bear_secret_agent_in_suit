@@ -17,11 +17,22 @@ public sealed class PauseState : IGameState
     private readonly LevelConfig? _level;
     private Texture2D? _overlayTexture;
     private PixelFont? _font;
+    private AnimatedGifTexture? _saveGif;
+    private SaveFeedbackPhase _saveFeedbackPhase;
+    private double _saveFeedbackTimeRemaining;
+    private string? _pendingStatusText;
     private int _selectedIndex;
     private bool _suppressInputOnce;
     private string? _statusText;
-    private double _statusTimeRemaining;
     private const int OptionCount = 4;
+
+    private enum SaveFeedbackPhase
+    {
+        None,
+        ShowingGif,
+        ShowingLabel,
+        Cooldown
+    }
 
     public PauseState(GameContext context, GameStateManager stateManager, LevelConfig? level)
     {
@@ -35,10 +46,17 @@ public sealed class PauseState : IGameState
         _overlayTexture = new Texture2D(_context.GraphicsDevice, 1, 1);
         _overlayTexture.SetData(new[] { new Color(0, 0, 0, 200) });
         _font = new PixelFont(_context.GraphicsDevice);
+        _saveGif?.Dispose();
+        _saveGif = null;
+        _saveFeedbackPhase = SaveFeedbackPhase.None;
+        _saveFeedbackTimeRemaining = 0;
+        _pendingStatusText = null;
+
+        TryLoadSaveGif();
+
         _selectedIndex = 0;
         _suppressInputOnce = true;
         _statusText = null;
-        _statusTimeRemaining = 0;
     }
 
     public void OnExit()
@@ -46,21 +64,18 @@ public sealed class PauseState : IGameState
         _overlayTexture?.Dispose();
         _overlayTexture = null;
 
+        _saveGif?.Dispose();
+        _saveGif = null;
+
         _font?.Dispose();
         _font = null;
     }
 
     public void Update(GameTime gameTime)
     {
-        if (_statusTimeRemaining > 0)
-        {
-            _statusTimeRemaining -= gameTime.ElapsedGameTime.TotalSeconds;
-            if (_statusTimeRemaining <= 0)
-            {
-                _statusText = null;
-                _statusTimeRemaining = 0;
-            }
-        }
+        var dt = gameTime.ElapsedGameTime.TotalSeconds;
+
+        UpdateSaveFeedback(dt);
 
         if (_suppressInputOnce)
         {
@@ -88,11 +103,24 @@ public sealed class PauseState : IGameState
                     break;
                 case 1:
                     {
+                        // Save is disabled while we show the GIF/label and during cooldown.
+                        if (IsSaveDisabled())
+                        {
+                            break;
+                        }
+
                         var ok = LevelCatalog.TrySetCurrentLevel(_level);
-                        _statusText = ok
+                        _pendingStatusText = ok
                             ? _context.Localization.T("pause.saved", "Saved")
                             : _context.Localization.T("pause.saveFailed", "Save failed");
-                        _statusTimeRemaining = 1.5;
+
+                        // Sequence:
+                        // 1) GIF for >=2s
+                        // 2) Label for 1s
+                        // 3) Save stays disabled for 1s more
+                        _statusText = null;
+                        _saveFeedbackPhase = SaveFeedbackPhase.ShowingGif;
+                        _saveFeedbackTimeRemaining = 2.0;
                         break;
                     }
                 case 2:
@@ -132,7 +160,11 @@ public sealed class PauseState : IGameState
 
             if (!string.IsNullOrWhiteSpace(_statusText))
             {
-                _font.DrawString(spriteBatch, _statusText, new Vector2(18f, viewport.Height - 70f), Color.LightGray, 2);
+                const int pad = 16;
+                const int scale = 2;
+                var size = _font.MeasureString(_statusText, scale);
+                var pos = new Vector2(viewport.Width - size.X - pad, viewport.Height - size.Y - pad);
+                _font.DrawString(spriteBatch, _statusText, pos, Color.LightGray, scale);
             }
 
             var baseY = 260f;
@@ -140,14 +172,108 @@ public sealed class PauseState : IGameState
             {
                 var option = GetOptionLabel(i);
                 var scale = 3;
-                var color = i == _selectedIndex ? Color.Yellow : Color.White;
+                var isSave = i == 1;
+                var isSaveDisabled = isSave && IsSaveDisabled();
+                var color = isSaveDisabled
+                    ? (i == _selectedIndex ? Color.DarkGray : Color.Gray)
+                    : (i == _selectedIndex ? Color.Yellow : Color.White);
                 var size = _font.MeasureString(option, scale);
                 var pos = new Vector2((viewport.Width - size.X) / 2f, baseY + i * 52f);
                 _font.DrawString(spriteBatch, option, pos, color, scale);
             }
         }
 
+        if (_saveGif != null && _saveFeedbackPhase == SaveFeedbackPhase.ShowingGif)
+        {
+            var viewport = _context.GraphicsDevice.Viewport;
+            const int pad = 16;
+            const float scale = 2f;
+            var w = _saveGif.Width * scale;
+            var h = _saveGif.Height * scale;
+            var pos = new Vector2(viewport.Width - w - pad, viewport.Height - h - pad);
+            spriteBatch.Draw(_saveGif.CurrentFrame, pos, null, Color.White, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+        }
+
         spriteBatch.End();
+    }
+
+    private void TryLoadSaveGif()
+    {
+        try
+        {
+            var dir = FileContentLocator.TryResolveContentPath("Loading");
+            if (dir == null || !Directory.Exists(dir))
+            {
+                return;
+            }
+
+            var gifs = Directory.GetFiles(dir, "*.gif", SearchOption.TopDirectoryOnly);
+            if (gifs.Length == 0)
+            {
+                return;
+            }
+
+            _saveGif = AnimatedGifTexture.LoadFromFile(_context.GraphicsDevice, gifs[0]);
+        }
+        catch
+        {
+            _saveGif?.Dispose();
+            _saveGif = null;
+        }
+    }
+
+    private bool IsSaveDisabled()
+    {
+        return _saveFeedbackPhase != SaveFeedbackPhase.None;
+    }
+
+    private void UpdateSaveFeedback(double dt)
+    {
+        if (_saveFeedbackPhase == SaveFeedbackPhase.None)
+        {
+            return;
+        }
+
+        _saveFeedbackTimeRemaining -= dt;
+        if (_saveFeedbackTimeRemaining > 0)
+        {
+            if (_saveFeedbackPhase == SaveFeedbackPhase.ShowingGif)
+            {
+                _saveGif?.Update((float)dt);
+            }
+            return;
+        }
+
+        // Phase transition.
+        switch (_saveFeedbackPhase)
+        {
+            case SaveFeedbackPhase.ShowingGif:
+                _saveFeedbackPhase = SaveFeedbackPhase.ShowingLabel;
+                _saveFeedbackTimeRemaining = 1.0;
+                _statusText = _pendingStatusText;
+                _pendingStatusText = null;
+                break;
+
+            case SaveFeedbackPhase.ShowingLabel:
+                _saveFeedbackPhase = SaveFeedbackPhase.Cooldown;
+                _saveFeedbackTimeRemaining = 1.0;
+                _statusText = null;
+                break;
+
+            case SaveFeedbackPhase.Cooldown:
+                _saveFeedbackPhase = SaveFeedbackPhase.None;
+                _saveFeedbackTimeRemaining = 0;
+                _statusText = null;
+                _pendingStatusText = null;
+                break;
+
+            default:
+                _saveFeedbackPhase = SaveFeedbackPhase.None;
+                _saveFeedbackTimeRemaining = 0;
+                _statusText = null;
+                _pendingStatusText = null;
+                break;
+        }
     }
 
     private string GetOptionLabel(int index)
