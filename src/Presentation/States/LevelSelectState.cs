@@ -104,7 +104,7 @@ public sealed class LevelSelectState : IGameState
         spriteBatch.Begin(samplerState: SamplerState.PointClamp);
 
         var viewport = _context.GraphicsDevice.Viewport;
-        var title = "Level Select";
+        var title = _context.Localization.T("levelSelect.title", "Level Select");
         var titleScale = 4;
         var titleSize = _font.MeasureString(title, titleScale);
         _font.DrawString(spriteBatch, title, new Vector2((viewport.Width - titleSize.X) / 2f, 90f), Color.White, titleScale);
@@ -122,7 +122,7 @@ public sealed class LevelSelectState : IGameState
         }
 
         var backIndex = _levels.Length;
-        var backLabel = "Back";
+        var backLabel = _context.Localization.T("common.back", "Back");
         var backColor = backIndex == _selectedIndex ? Color.Yellow : Color.White;
         var backSize = _font.MeasureString(backLabel, 3);
         _font.DrawString(spriteBatch, backLabel, new Vector2((viewport.Width - backSize.X) / 2f, baseY + _levels.Length * 50f + 20f), backColor, 3);

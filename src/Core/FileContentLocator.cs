@@ -64,6 +64,18 @@ public static class FileContentLocator
         return Directory.Exists(path) ? path : null;
     }
 
+    public static string? TryGetTranslationsRoot()
+    {
+        var root = TryGetContentRoot();
+        if (root == null)
+        {
+            return null;
+        }
+
+        var path = Path.Combine(root, "Translations");
+        return Directory.Exists(path) ? path : null;
+    }
+
     public static string? TryResolveContentPath(string relativeOrAbsolutePath)
     {
         if (string.IsNullOrWhiteSpace(relativeOrAbsolutePath))

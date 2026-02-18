@@ -4,6 +4,8 @@ using BlipBlopClone.Core;
 using BlipBlopClone.Core.States;
 using BlipBlopClone.Presentation.UI;
 using System.IO;
+using System.Linq;
+using BlipBlopClone.Core.Localization;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -14,6 +16,9 @@ public sealed class OptionsState : IGameState
     private PixelFont? _font;
     private ParallaxBackground? _background;
     private int _selectedIndex;
+    private bool _isPickingLanguage;
+    private int _languageIndex;
+    private TranslationFile[] _languages = System.Array.Empty<TranslationFile>();
 
     private readonly Point[] _resolutions =
     {
@@ -31,6 +36,7 @@ public sealed class OptionsState : IGameState
         Audio,
         MasterVolume,
         MusicVolume,
+        Language,
         ShowFps,
         Back
     }
@@ -43,6 +49,7 @@ public sealed class OptionsState : IGameState
         Option.Audio,
         Option.MasterVolume,
         Option.MusicVolume,
+        Option.Language,
         Option.ShowFps,
         Option.Back
     };
@@ -57,6 +64,10 @@ public sealed class OptionsState : IGameState
     {
         _font = new PixelFont(_context.GraphicsDevice);
         _selectedIndex = 0;
+        _isPickingLanguage = false;
+
+        _languages = _context.Localization.GetLanguagesOrderedByName().ToArray();
+        _languageIndex = GetInitialLanguageIndex(_languages);
 
         TryPlayMainMenuMusic();
 
@@ -87,6 +98,12 @@ public sealed class OptionsState : IGameState
 
     public void Update(GameTime gameTime)
     {
+        if (_isPickingLanguage)
+        {
+            UpdateLanguagePicker();
+            return;
+        }
+
         if (_context.InputService.IsMenuUpPressed())
         {
             _selectedIndex = (_selectedIndex - 1 + Options.Length) % Options.Length;
@@ -118,6 +135,47 @@ public sealed class OptionsState : IGameState
         }
     }
 
+    private void UpdateLanguagePicker()
+    {
+        if (_languages.Length == 0)
+        {
+            if (_context.InputService.IsMenuBackPressed())
+            {
+                _isPickingLanguage = false;
+            }
+            return;
+        }
+
+        if (_context.InputService.IsMenuUpPressed())
+        {
+            _languageIndex = (_languageIndex - 1 + _languages.Length) % _languages.Length;
+        }
+
+        if (_context.InputService.IsMenuDownPressed())
+        {
+            _languageIndex = (_languageIndex + 1) % _languages.Length;
+        }
+
+        if (_context.InputService.IsMenuSelectPressed())
+        {
+            var locale = _languages[_languageIndex].Locale;
+            if (!string.IsNullOrWhiteSpace(locale))
+            {
+                _context.Localization.TrySetLanguage(locale);
+                _context.Window.Title = _context.Localization.T("game.title", _context.Window.Title);
+            }
+
+            _languages = _context.Localization.GetLanguagesOrderedByName().ToArray();
+            _languageIndex = GetInitialLanguageIndex(_languages);
+            _isPickingLanguage = false;
+        }
+
+        if (_context.InputService.IsMenuBackPressed())
+        {
+            _isPickingLanguage = false;
+        }
+    }
+
     public void Draw(GameTime gameTime)
     {
         var spriteBatch = _context.SpriteBatch;
@@ -137,24 +195,61 @@ public sealed class OptionsState : IGameState
         spriteBatch.Begin(samplerState: SamplerState.PointClamp);
 
         var viewport = _context.GraphicsDevice.Viewport;
-        var title = "Options";
+        var title = _isPickingLanguage
+            ? _context.Localization.T("language.title", "Language")
+            : _context.Localization.T("options.title", "Options");
         var titleSize = _font.MeasureString(title, 4);
         _font.DrawString(spriteBatch, title, new Vector2((viewport.Width - titleSize.X) / 2f, 90f), Color.White, 4);
 
-        var hint = "UP/DOWN + ENTER  |  ESC BACK";
+        var hint = _context.Localization.T("hint.upDownEnterEscBack", "UP/DOWN + ENTER  |  ESC BACK");
         _font.DrawString(spriteBatch, hint, new Vector2(18f, viewport.Height - 40f), Color.LightGray, 2);
 
-        var baseY = 210f;
-        for (var i = 0; i < Options.Length; i++)
+        if (_isPickingLanguage)
         {
-            var option = Options[i];
-            var line = GetLine(option);
-            var color = i == _selectedIndex ? Color.Yellow : Color.White;
-            var size = _font.MeasureString(line, 3);
-            _font.DrawString(spriteBatch, line, new Vector2((viewport.Width - size.X) / 2f, baseY + i * 48f), color, 3);
+            DrawLanguagePicker(spriteBatch, viewport);
+        }
+        else
+        {
+            var baseY = 210f;
+            for (var i = 0; i < Options.Length; i++)
+            {
+                var option = Options[i];
+                var line = GetLine(option);
+                var color = i == _selectedIndex ? Color.Yellow : Color.White;
+                var size = _font.MeasureString(line, 3);
+                _font.DrawString(spriteBatch, line, new Vector2((viewport.Width - size.X) / 2f, baseY + i * 48f), color, 3);
+            }
         }
 
         spriteBatch.End();
+    }
+
+    private void DrawLanguagePicker(SpriteBatch spriteBatch, Viewport viewport)
+    {
+        if (_languages.Length == 0)
+        {
+            var empty = _context.Localization.T("language.none", "No translations found");
+            var size = _font!.MeasureString(empty, 3);
+            _font.DrawString(spriteBatch, empty, new Vector2((viewport.Width - size.X) / 2f, 260f), Color.Gray, 3);
+            return;
+        }
+
+        var anyCurrent = _languages.Any(l => l.CurrentLanguage);
+        var check = _context.Localization.T("language.check", "[X]");
+        var uncheck = _context.Localization.T("language.uncheck", "[ ]");
+
+        var baseY = 210f;
+        for (var i = 0; i < _languages.Length; i++)
+        {
+            var lang = _languages[i];
+            var isChecked = lang.CurrentLanguage || (!anyCurrent && lang.DefalutLanguage);
+            var mark = isChecked ? check : uncheck;
+            var name = string.IsNullOrWhiteSpace(lang.LanguageName) ? (lang.Locale ?? string.Empty) : lang.LanguageName;
+            var line = $"{mark} {name}";
+            var color = i == _languageIndex ? Color.Yellow : Color.White;
+            var size = _font!.MeasureString(line, 3);
+            _font.DrawString(spriteBatch, line, new Vector2((viewport.Width - size.X) / 2f, baseY + i * 48f), color, 3);
+        }
     }
 
     private string GetLine(Option option)
@@ -163,14 +258,15 @@ public sealed class OptionsState : IGameState
 
         return option switch
         {
-            Option.Resolution => $"Resolution: {settings.Resolution.X}x{settings.Resolution.Y}",
-            Option.WindowMode => $"Window: {FormatWindowMode(settings.WindowMode)}",
-            Option.Gpu => $"GPU: {GetGpuName(settings.PreferredAdapterIndex)}",
-            Option.Audio => $"Audio: {(settings.AudioEnabled ? "On" : "Off")}",
-            Option.MasterVolume => $"Master Volume: {FormatSlider(settings.MasterVolume)}",
-            Option.MusicVolume => $"Music Volume:  {FormatSlider(settings.MusicVolume)}",
-            Option.ShowFps => $"Show FPS: {(settings.ShowFps ? "On" : "Off")}",
-            Option.Back => "Back",
+            Option.Resolution => $"{_context.Localization.T("options.resolution", "Resolution")}: {settings.Resolution.X}x{settings.Resolution.Y}",
+            Option.WindowMode => $"{_context.Localization.T("options.window", "Window")}: {FormatWindowMode(settings.WindowMode)}",
+            Option.Gpu => $"{_context.Localization.T("options.gpu", "GPU")}: {GetGpuName(settings.PreferredAdapterIndex)}",
+            Option.Audio => $"{_context.Localization.T("options.audio", "Audio")}: {(settings.AudioEnabled ? _context.Localization.T("options.on", "On") : _context.Localization.T("options.off", "Off"))}",
+            Option.MasterVolume => $"{_context.Localization.T("options.masterVolume", "Master Volume")}: {FormatSlider(settings.MasterVolume)}",
+            Option.MusicVolume => $"{_context.Localization.T("options.musicVolume", "Music Volume")}:  {FormatSlider(settings.MusicVolume)}",
+            Option.Language => $"{_context.Localization.T("options.language", "Language")}: {_context.Localization.LanguageName}",
+            Option.ShowFps => $"{_context.Localization.T("options.showFps", "Show FPS")}: {(settings.ShowFps ? _context.Localization.T("options.on", "On") : _context.Localization.T("options.off", "Off"))}",
+            Option.Back => _context.Localization.T("options.back", "Back"),
             _ => ""
         };
     }
@@ -206,6 +302,12 @@ public sealed class OptionsState : IGameState
             case Option.MasterVolume:
             case Option.MusicVolume:
                 // Adjust with Left/Right.
+                break;
+
+            case Option.Language:
+                _languages = _context.Localization.GetLanguagesOrderedByName().ToArray();
+                _languageIndex = GetInitialLanguageIndex(_languages);
+                _isPickingLanguage = true;
                 break;
 
             case Option.ShowFps:
@@ -316,12 +418,12 @@ public sealed class OptionsState : IGameState
         _context.Settings.PreferredAdapterIndex = index;
     }
 
-    private static string GetGpuName(int index)
+    private string GetGpuName(int index)
     {
         var adapters = GraphicsAdapter.Adapters;
         if (adapters.Count == 0)
         {
-            return "Default";
+            return _context.Localization.T("gpu.default", "Default");
         }
 
         if (index < 0 || index >= adapters.Count)
@@ -332,13 +434,39 @@ public sealed class OptionsState : IGameState
         return adapters[index].Description;
     }
 
-    private static string FormatWindowMode(WindowMode mode) => mode switch
+    private string FormatWindowMode(WindowMode mode) => mode switch
     {
-        WindowMode.Windowed => "Window",
-        WindowMode.Fullscreen => "Fullscreen",
-        WindowMode.FullscreenWindow => "Fullscreen Window",
-        _ => "Window"
+        WindowMode.Windowed => _context.Localization.T("windowmode.window", "Window"),
+        WindowMode.Fullscreen => _context.Localization.T("windowmode.fullscreen", "Fullscreen"),
+        WindowMode.FullscreenWindow => _context.Localization.T("windowmode.fullscreenWindow", "Fullscreen Window"),
+        _ => _context.Localization.T("windowmode.window", "Window")
     };
+
+    private int GetInitialLanguageIndex(TranslationFile[] languages)
+    {
+        if (languages.Length == 0)
+        {
+            return 0;
+        }
+
+        for (var i = 0; i < languages.Length; i++)
+        {
+            if (languages[i].CurrentLanguage)
+            {
+                return i;
+            }
+        }
+
+        for (var i = 0; i < languages.Length; i++)
+        {
+            if (languages[i].DefalutLanguage)
+            {
+                return i;
+            }
+        }
+
+        return 0;
+    }
 
     private void TryPlayMainMenuMusic()
     {

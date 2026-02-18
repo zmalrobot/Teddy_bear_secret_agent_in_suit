@@ -16,15 +16,7 @@ public sealed class IntroMenuState : IGameState
     private PixelFont? _font;
     private int _selectedIndex;
     private LevelConfig? _continueLevel;
-
-    private static readonly string[] Options =
-    {
-        "Continue",
-        "Start New Game",
-        "Level Select",
-        "Options",
-        "Exit"
-    };
+    private const int OptionCount = 5;
 
     public IntroMenuState(GameContext context, GameStateManager stateManager)
     {
@@ -64,12 +56,12 @@ public sealed class IntroMenuState : IGameState
     {
         if (_context.InputService.IsMenuUpPressed())
         {
-            _selectedIndex = (_selectedIndex - 1 + Options.Length) % Options.Length;
+            _selectedIndex = (_selectedIndex - 1 + OptionCount) % OptionCount;
         }
 
         if (_context.InputService.IsMenuDownPressed())
         {
-            _selectedIndex = (_selectedIndex + 1) % Options.Length;
+            _selectedIndex = (_selectedIndex + 1) % OptionCount;
         }
 
         if (_context.InputService.IsMenuSelectPressed())
@@ -123,19 +115,19 @@ public sealed class IntroMenuState : IGameState
         spriteBatch.Begin(samplerState: SamplerState.PointClamp);
 
         var viewport = _context.GraphicsDevice.Viewport;
-        var title = "Kill the brainrot";
+        var title = _context.Localization.T("game.title", "Kill the brainrot");
         var titleScale = 4;
         var titleSize = _font.MeasureString(title, titleScale);
         var titlePos = new Vector2((viewport.Width - titleSize.X) / 2f, 90f);
         _font.DrawString(spriteBatch, title, titlePos, Color.White, titleScale);
 
-        var hint = "UP/DOWN + ENTER";
+        var hint = _context.Localization.T("hint.upDownEnter", "UP/DOWN + ENTER");
         _font.DrawString(spriteBatch, hint, new Vector2(18f, viewport.Height - 40f), Color.LightGray, 2);
 
         var baseY = 260f;
-        for (var i = 0; i < Options.Length; i++)
+        for (var i = 0; i < OptionCount; i++)
         {
-            var option = Options[i];
+            var option = GetOptionLabel(i);
             var scale = 3;
             var isEnabled = true;
             if (i == 0)
@@ -157,6 +149,19 @@ public sealed class IntroMenuState : IGameState
     private LevelConfig? GetDefaultLevel()
     {
         return LevelCatalog.GetFirstLevelOrNull();
+    }
+
+    private string GetOptionLabel(int index)
+    {
+        return index switch
+        {
+            0 => _context.Localization.T("menu.continue", "Continue"),
+            1 => _context.Localization.T("menu.startNew", "Start New Game"),
+            2 => _context.Localization.T("menu.levelSelect", "Level Select"),
+            3 => _context.Localization.T("menu.options", "Options"),
+            4 => _context.Localization.T("menu.exit", "Exit"),
+            _ => string.Empty
+        };
     }
 
     private LevelConfig? GetContinueLevelOrNull()

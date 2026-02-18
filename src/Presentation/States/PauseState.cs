@@ -21,14 +21,7 @@ public sealed class PauseState : IGameState
     private bool _suppressInputOnce;
     private string? _statusText;
     private double _statusTimeRemaining;
-
-    private static readonly string[] Options =
-    {
-        "Resume",
-        "Save",
-        "Main Menu",
-        "Quit"
-    };
+    private const int OptionCount = 4;
 
     public PauseState(GameContext context, GameStateManager stateManager, LevelConfig? level)
     {
@@ -78,12 +71,12 @@ public sealed class PauseState : IGameState
 
         if (_context.InputService.IsMenuUpPressed())
         {
-            _selectedIndex = (_selectedIndex - 1 + Options.Length) % Options.Length;
+            _selectedIndex = (_selectedIndex - 1 + OptionCount) % OptionCount;
         }
 
         if (_context.InputService.IsMenuDownPressed())
         {
-            _selectedIndex = (_selectedIndex + 1) % Options.Length;
+            _selectedIndex = (_selectedIndex + 1) % OptionCount;
         }
 
         if (_context.InputService.IsMenuSelectPressed())
@@ -96,7 +89,9 @@ public sealed class PauseState : IGameState
                 case 1:
                     {
                         var ok = LevelCatalog.TrySetCurrentLevel(_level);
-                        _statusText = ok ? "Saved" : "Save failed";
+                        _statusText = ok
+                            ? _context.Localization.T("pause.saved", "Saved")
+                            : _context.Localization.T("pause.saveFailed", "Save failed");
                         _statusTimeRemaining = 1.5;
                         break;
                     }
@@ -127,12 +122,12 @@ public sealed class PauseState : IGameState
         if (_font != null)
         {
             var viewport = _context.GraphicsDevice.Viewport;
-            var title = "Paused";
+            var title = _context.Localization.T("pause.title", "Paused");
             var titleScale = 4;
             var titleSize = _font.MeasureString(title, titleScale);
             _font.DrawString(spriteBatch, title, new Vector2((viewport.Width - titleSize.X) / 2f, 120f), Color.White, titleScale);
 
-            var hint = "UP/DOWN + ENTER  |  ESC RESUME";
+            var hint = _context.Localization.T("hint.upDownEnterEscResume", "UP/DOWN + ENTER  |  ESC RESUME");
             _font.DrawString(spriteBatch, hint, new Vector2(18f, viewport.Height - 40f), Color.LightGray, 2);
 
             if (!string.IsNullOrWhiteSpace(_statusText))
@@ -141,9 +136,9 @@ public sealed class PauseState : IGameState
             }
 
             var baseY = 260f;
-            for (var i = 0; i < Options.Length; i++)
+            for (var i = 0; i < OptionCount; i++)
             {
-                var option = Options[i];
+                var option = GetOptionLabel(i);
                 var scale = 3;
                 var color = i == _selectedIndex ? Color.Yellow : Color.White;
                 var size = _font.MeasureString(option, scale);
@@ -153,5 +148,17 @@ public sealed class PauseState : IGameState
         }
 
         spriteBatch.End();
+    }
+
+    private string GetOptionLabel(int index)
+    {
+        return index switch
+        {
+            0 => _context.Localization.T("pause.resume", "Resume"),
+            1 => _context.Localization.T("pause.save", "Save"),
+            2 => _context.Localization.T("pause.mainMenu", "Main Menu"),
+            3 => _context.Localization.T("pause.quit", "Quit"),
+            _ => string.Empty
+        };
     }
 }

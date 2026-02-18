@@ -51,9 +51,9 @@ public sealed class GameOverState : IGameState
 
         if (_font != null)
         {
-            var title = "Game Over";
-            var scoreText = $"Score: {_finalScore}";
-            var prompt = "Press Fire to restart";
+            var title = _context.Localization.T("gameover.title", "Game Over");
+            var scoreText = _context.Localization.F("gameover.score", _finalScore);
+            var prompt = _context.Localization.T("gameover.restart", "Press Fire to restart");
             var center = new Vector2(_context.GraphicsDevice.Viewport.Width / 2f, _context.GraphicsDevice.Viewport.Height / 2f);
             spriteBatch.DrawString(_font, title, center - _font.MeasureString(title) * 0.5f - new Vector2(0, 40f), Color.White);
             spriteBatch.DrawString(_font, scoreText, center - _font.MeasureString(scoreText) * 0.5f, Color.Orange);

@@ -9,6 +9,7 @@ using BlipBlopClone.Domain.Systems;
 using BlipBlopClone.Presentation.States;
 using BlipBlopClone.Presentation.UI;
 using BlipBlopClone.Services.Audio;
+using BlipBlopClone.Core.Localization;
 
 namespace BlipBlopClone;
 
@@ -21,6 +22,7 @@ public class Game1 : Game
     private readonly AnimationSystem _animationSystem;
     private readonly SoundManager _soundManager;
     private readonly GameSettings _settings;
+    private readonly LocalizationService _localization;
 
     private SpriteBatch? _spriteBatch;
     private Camera2D? _camera;
@@ -65,6 +67,7 @@ public class Game1 : Game
         _collisionSystem = new CollisionSystem();
         _animationSystem = new AnimationSystem();
         _soundManager = new SoundManager();
+        _localization = new LocalizationService();
     }
 
     protected override void Initialize()
@@ -79,9 +82,13 @@ public class Game1 : Game
         _spriteBatch = new SpriteBatch(GraphicsDevice);
         _debugFont = new PixelFont(GraphicsDevice);
         _camera ??= new Camera2D(GraphicsDevice.Viewport);
+
+        _localization.LoadStartup();
+        Window.Title = _localization.T("game.title", "Kill the brainrot");
+
         _soundManager.SetVolumes(_settings.MasterVolume, _settings.MusicVolume);
         _soundManager.Enabled = _settings.AudioEnabled;
-        _context = new GameContext(Content, _graphics, GraphicsDevice, Window, _spriteBatch, _inputService, _camera, _collisionSystem, _animationSystem, _soundManager, Exit, _settings);
+        _context = new GameContext(Content, _graphics, GraphicsDevice, Window, _spriteBatch, _inputService, _camera, _collisionSystem, _animationSystem, _soundManager, _localization, Exit, _settings);
         _stateManager.Push(new IntroMenuState(_context, _stateManager));
     }
 
@@ -118,7 +125,7 @@ public class Game1 : Game
             }
 
             _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
-            _debugFont.DrawString(_spriteBatch, $"FPS: {_fps}", new Vector2(10f, 10f), Color.LimeGreen, 2);
+            _debugFont.DrawString(_spriteBatch, _context?.Localization.F("hud.fps", _fps) ?? $"FPS: {_fps}", new Vector2(10f, 10f), Color.LimeGreen, 2);
             _spriteBatch.End();
         }
 

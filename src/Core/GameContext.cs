@@ -6,6 +6,7 @@ using BlipBlopClone.Core.Camera;
 using BlipBlopClone.Core.Input;
 using BlipBlopClone.Domain.Systems;
 using BlipBlopClone.Services.Audio;
+using BlipBlopClone.Core.Localization;
 
 namespace BlipBlopClone.Core;
 
@@ -25,6 +26,7 @@ public sealed class GameContext
         CollisionSystem collisionSystem,
         AnimationSystem animationSystem,
         SoundManager soundManager,
+        LocalizationService localization,
         System.Action exitGame,
         GameSettings settings)
     {
@@ -38,6 +40,7 @@ public sealed class GameContext
         CollisionSystem = collisionSystem;
         AnimationSystem = animationSystem;
         SoundManager = soundManager;
+        Localization = localization;
         ExitGame = exitGame;
         Settings = settings;
     }
@@ -52,6 +55,7 @@ public sealed class GameContext
     public CollisionSystem CollisionSystem { get; }
     public AnimationSystem AnimationSystem { get; }
     public SoundManager SoundManager { get; }
+    public LocalizationService Localization { get; }
     public System.Action ExitGame { get; }
     public GameSettings Settings { get; }
 }

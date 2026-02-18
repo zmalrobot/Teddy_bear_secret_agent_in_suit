@@ -66,7 +66,7 @@ public sealed class PlayingState : IGameState
         _font = SafeLoadFont("Fonts/Default");
         if (_font != null && _pixelTexture != null)
         {
-            _hud = new HudRenderer(_font, _pixelTexture);
+            _hud = new HudRenderer(_font, _pixelTexture, _context.Localization);
         }
 
         _bulletFactory = new BulletFactory(_playerBulletTexture!, _enemyBulletTexture!);
