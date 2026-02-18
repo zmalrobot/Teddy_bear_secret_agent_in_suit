@@ -20,7 +20,7 @@ public sealed class Player : Entity
     private const float RecoilImpulse = 90f;
     private const float GroundLevel = 620f;
     private const int MaxHealth = 5;
-    private const float RenderScale = 3f;
+    private const float RenderScale = 5f;
 
     private readonly IInputService _input;
     private readonly IBulletFactory _bulletFactory;
