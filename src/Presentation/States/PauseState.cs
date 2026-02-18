@@ -4,6 +4,8 @@ using BlipBlopClone.Core;
 using BlipBlopClone.Core.States;
 using BlipBlopClone.Presentation.UI;
 using BlipBlopClone.Core.Levels;
+using BlipBlopClone.Content;
+using BlipBlopClone.Core.Player;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -24,7 +26,9 @@ public sealed class PauseState : IGameState
     private int _selectedIndex;
     private bool _suppressInputOnce;
     private string? _statusText;
-    private const int OptionCount = 4;
+    private const int OptionCount = 5;
+    private string[] _gunFiles = System.Array.Empty<string>();
+    private int _gunIndex;
 
     private enum SaveFeedbackPhase
     {
@@ -57,6 +61,16 @@ public sealed class PauseState : IGameState
         _selectedIndex = 0;
         _suppressInputOnce = true;
         _statusText = null;
+
+        _gunFiles = PlayerEquipmentCatalog.GetAvailableGunFiles().ToArray();
+        _gunIndex = GetInitialGunIndex(_gunFiles, _context.Settings.PlayerGun);
+
+        // If nothing selected yet but guns exist, pick the first one so the label isn't empty.
+        if (_gunFiles.Length > 0 && string.IsNullOrWhiteSpace(_context.Settings.PlayerGun))
+        {
+            _context.Settings.PlayerGun = _gunFiles[_gunIndex];
+            PlayerProgressCatalog.TrySaveSettings(_context.Settings);
+        }
     }
 
     public void OnExit()
@@ -102,6 +116,9 @@ public sealed class PauseState : IGameState
                     _stateManager.Pop();
                     break;
                 case 1:
+                    CycleGun();
+                    break;
+                case 2:
                     {
                         // Save is disabled while we show the GIF/label and during cooldown.
                         if (IsSaveDisabled())
@@ -123,12 +140,12 @@ public sealed class PauseState : IGameState
                         _saveFeedbackTimeRemaining = 2.0;
                         break;
                     }
-                case 2:
+                case 3:
                     // Remove pause, then replace gameplay with the intro menu.
                     _stateManager.Pop();
                     _stateManager.Change(new IntroMenuState(_context, _stateManager));
                     break;
-                case 3:
+                case 4:
                     _context.ExitGame();
                     break;
             }
@@ -172,7 +189,7 @@ public sealed class PauseState : IGameState
             {
                 var option = GetOptionLabel(i);
                 var scale = 3;
-                var isSave = i == 1;
+                var isSave = i == 2;
                 var isSaveDisabled = isSave && IsSaveDisabled();
                 var color = isSaveDisabled
                     ? (i == _selectedIndex ? Color.DarkGray : Color.Gray)
@@ -281,10 +298,61 @@ public sealed class PauseState : IGameState
         return index switch
         {
             0 => _context.Localization.T("pause.resume", "Resume"),
-            1 => _context.Localization.T("pause.save", "Save"),
-            2 => _context.Localization.T("pause.mainMenu", "Main Menu"),
-            3 => _context.Localization.T("pause.quit", "Quit"),
+            1 => FormatGunLine(),
+            2 => _context.Localization.T("pause.save", "Save"),
+            3 => _context.Localization.T("pause.mainMenu", "Main Menu"),
+            4 => _context.Localization.T("pause.quit", "Quit"),
             _ => string.Empty
         };
+    }
+
+    private string FormatGunLine()
+    {
+        var label = _context.Localization.T("pause.gun", "Gun");
+        var gun = _context.Settings.PlayerGun;
+        if (string.IsNullOrWhiteSpace(gun))
+        {
+            return $"{label}: -";
+        }
+
+        var name = System.IO.Path.GetFileNameWithoutExtension(gun) ?? gun;
+        return $"{label}: {name}";
+    }
+
+    private void CycleGun()
+    {
+        if (_gunFiles.Length == 0)
+        {
+            _statusText = _context.Localization.T("pause.noGuns", "No guns found");
+            return;
+        }
+
+        _gunIndex = (_gunIndex + 1) % _gunFiles.Length;
+        _context.Settings.PlayerGun = _gunFiles[_gunIndex];
+        PlayerProgressCatalog.TrySaveSettings(_context.Settings);
+        _statusText = null;
+    }
+
+    private static int GetInitialGunIndex(string[] gunFiles, string? selected)
+    {
+        if (gunFiles.Length == 0)
+        {
+            return 0;
+        }
+
+        if (string.IsNullOrWhiteSpace(selected))
+        {
+            return 0;
+        }
+
+        for (var i = 0; i < gunFiles.Length; i++)
+        {
+            if (string.Equals(gunFiles[i], selected, System.StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+
+        return 0;
     }
 }

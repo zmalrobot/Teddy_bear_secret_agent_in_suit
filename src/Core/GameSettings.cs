@@ -20,6 +20,12 @@ public sealed class GameSettings
 {
     public PlayerCharacter PlayerCharacter { get; set; } = PlayerCharacter.Biker;
 
+    /// <summary>
+    /// Selected gun file name (e.g. "1_1.png") from Content/Player/Guns.
+    /// Empty means "use default".
+    /// </summary>
+    public string PlayerGun { get; set; } = string.Empty;
+
     public string Locale { get; set; } = "en_EN";
 
     public Point Resolution { get; set; } = new(1280, 720);

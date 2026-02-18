@@ -87,6 +87,9 @@ public sealed class Player : Entity
     public int Health => _health;
     public int MaxHitPoints => MaxHealth;
 
+    public Texture2D? HandTexture { get; set; }
+    public Texture2D? GunTexture { get; set; }
+
     public string DebugState => _state.ToString();
     public string DebugClip => Animator?.CurrentClipName ?? string.Empty;
     public bool DebugIsGrounded => _isGrounded;
@@ -114,6 +117,8 @@ public sealed class Player : Entity
 
     public override void Draw(SpriteBatch spriteBatch)
     {
+        var effects = IsFacingRight ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
+
         if (Animator != null && Animator.CurrentFrame != Rectangle.Empty)
         {
             spriteBatch.Draw(
@@ -124,20 +129,46 @@ public sealed class Player : Entity
                 0f,
                 Vector2.Zero,
                 RenderScale,
-                IsFacingRight ? SpriteEffects.None : SpriteEffects.FlipHorizontally,
+                effects,
                 0f);
+        }
+        else
+        {
+            spriteBatch.Draw(
+                Texture,
+                Position,
+                null,
+                CurrentTint(),
+                0f,
+                Vector2.Zero,
+                RenderScale,
+                effects,
+                0f);
+        }
+
+        // Equipment layers are expected to be aligned to the same 32x32 frame origin as the player sprite.
+        // (i.e., drawn at Position with the same RenderScale and facing flip)
+        DrawOverlay(spriteBatch, HandTexture, effects);
+        DrawOverlay(spriteBatch, GunTexture, effects);
+    }
+
+    private void DrawOverlay(SpriteBatch spriteBatch, Texture2D? texture, SpriteEffects effects)
+    {
+        if (texture == null)
+        {
             return;
         }
 
+        // Keep overlay crisp and consistent with the player scale.
         spriteBatch.Draw(
-            Texture,
+            texture,
             Position,
             null,
-            CurrentTint(),
+            Color.White,
             0f,
             Vector2.Zero,
             RenderScale,
-            IsFacingRight ? SpriteEffects.None : SpriteEffects.FlipHorizontally,
+            effects,
             0f);
     }
 

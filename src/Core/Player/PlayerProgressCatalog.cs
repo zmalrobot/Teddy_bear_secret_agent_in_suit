@@ -271,6 +271,8 @@ public static class PlayerProgressCatalog
         {
             settings.Locale = "en_EN";
         }
+
+        settings.PlayerGun ??= string.Empty;
     }
 
     private static float Clamp01(float v)
@@ -283,6 +285,7 @@ public static class PlayerProgressCatalog
     private static void CopySettings(GameSettings source, GameSettings dest)
     {
         dest.PlayerCharacter = source.PlayerCharacter;
+        dest.PlayerGun = source.PlayerGun;
         dest.Locale = source.Locale;
         dest.Resolution = source.Resolution;
         dest.WindowMode = source.WindowMode;

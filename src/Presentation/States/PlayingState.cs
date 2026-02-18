@@ -33,6 +33,10 @@ public sealed class PlayingState : IGameState
     private ParticleSystem? _particleSystem;
     private HudRenderer? _hud;
     private Texture2D? _playerTexture;
+    private Texture2D? _playerGunTexture;
+    private Texture2D? _playerHandTexture;
+    private string _appliedGunFile = string.Empty;
+    private PlayerCharacter _appliedCharacter;
     private Texture2D? _patrolTexture;
     private Texture2D? _chargerTexture;
     private Texture2D? _turretTexture;
@@ -71,6 +75,7 @@ public sealed class PlayingState : IGameState
 
         _bulletFactory = new BulletFactory(_playerBulletTexture!, _enemyBulletTexture!);
         _player = new Player(_playerTexture!, _spawnPoint, _context.InputService, _bulletFactory);
+        ApplyPlayerEquipment(force: true);
         _player.BulletFired += OnPlayerBulletFired;
 
         _particleSystem = new ParticleSystem(_pixelTexture!);
@@ -106,6 +111,8 @@ public sealed class PlayingState : IGameState
         }
 
         DisposeTexture(ref _playerTexture);
+        DisposeTexture(ref _playerGunTexture);
+        DisposeTexture(ref _playerHandTexture);
         DisposeTexture(ref _patrolTexture);
         DisposeTexture(ref _chargerTexture);
         DisposeTexture(ref _turretTexture);
@@ -131,6 +138,8 @@ public sealed class PlayingState : IGameState
             return;
         }
 
+        ApplyPlayerEquipmentIfNeeded();
+
         _world.Update(gameTime);
         _context.Camera.SetTarget(_world.Player.Position);
         _context.Camera.Update(gameTime);
@@ -139,6 +148,72 @@ public sealed class PlayingState : IGameState
         {
             HandlePlayerDeath();
         }
+    }
+
+    private void ApplyPlayerEquipmentIfNeeded()
+    {
+        if (_player == null)
+        {
+            return;
+        }
+
+        var settings = _context.Settings;
+        var desiredGun = settings.PlayerGun ?? string.Empty;
+        var desiredCharacter = settings.PlayerCharacter;
+
+        if (!string.Equals(desiredGun, _appliedGunFile, System.StringComparison.OrdinalIgnoreCase) || desiredCharacter != _appliedCharacter)
+        {
+            ApplyPlayerEquipment(force: true);
+        }
+    }
+
+    private void ApplyPlayerEquipment(bool force)
+    {
+        if (_player == null)
+        {
+            return;
+        }
+
+        var settings = _context.Settings;
+
+        // If no gun selected yet, pick a deterministic default.
+        if (string.IsNullOrWhiteSpace(settings.PlayerGun))
+        {
+            var def = PlayerEquipmentCatalog.TryGetDefaultGunFile();
+            if (!string.IsNullOrWhiteSpace(def))
+            {
+                settings.PlayerGun = def;
+                PlayerProgressCatalog.TrySaveSettings(settings);
+            }
+        }
+
+        var desiredGun = settings.PlayerGun ?? string.Empty;
+        var desiredCharacter = settings.PlayerCharacter;
+
+        if (!force && string.Equals(desiredGun, _appliedGunFile, System.StringComparison.OrdinalIgnoreCase) && desiredCharacter == _appliedCharacter)
+        {
+            return;
+        }
+
+        _appliedGunFile = desiredGun;
+        _appliedCharacter = desiredCharacter;
+
+        // Load gun texture.
+        DisposeTexture(ref _playerGunTexture);
+        if (!string.IsNullOrWhiteSpace(desiredGun))
+        {
+            PlayerEquipmentCatalog.TryLoadGunTexture(_context.GraphicsDevice, desiredGun, out _playerGunTexture);
+        }
+
+        // Load matching hand texture based on gun prefix.
+        DisposeTexture(ref _playerHandTexture);
+        if (PlayerEquipmentCatalog.TryGetHandIndexFromGunFile(desiredGun, out var handIndex))
+        {
+            PlayerEquipmentCatalog.TryLoadHandTexture(_context.GraphicsDevice, desiredCharacter, handIndex, out _playerHandTexture);
+        }
+
+        _player.GunTexture = _playerGunTexture;
+        _player.HandTexture = _playerHandTexture;
     }
 
     public void Draw(GameTime gameTime)
