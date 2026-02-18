@@ -29,6 +29,8 @@ public sealed class OptionsState : IGameState
         WindowMode,
         Gpu,
         Audio,
+        MasterVolume,
+        MusicVolume,
         ShowFps,
         Back
     }
@@ -39,6 +41,8 @@ public sealed class OptionsState : IGameState
         Option.WindowMode,
         Option.Gpu,
         Option.Audio,
+        Option.MasterVolume,
+        Option.MusicVolume,
         Option.ShowFps,
         Option.Back
     };
@@ -65,6 +69,7 @@ public sealed class OptionsState : IGameState
 
         // Keep SoundManager in sync with setting.
         _context.SoundManager.Enabled = _context.Settings.AudioEnabled;
+        _context.SoundManager.SetVolumes(_context.Settings.MasterVolume, _context.Settings.MusicVolume);
         if (!_context.Settings.AudioEnabled)
         {
             _context.SoundManager.StopSong();
@@ -95,6 +100,16 @@ public sealed class OptionsState : IGameState
         if (_context.InputService.IsMenuSelectPressed())
         {
             HandleSelect(Options[_selectedIndex]);
+        }
+
+        if (_context.InputService.IsMenuLeftPressed())
+        {
+            HandleAdjust(Options[_selectedIndex], -1);
+        }
+
+        if (_context.InputService.IsMenuRightPressed())
+        {
+            HandleAdjust(Options[_selectedIndex], +1);
         }
 
         if (_context.InputService.IsMenuBackPressed())
@@ -152,6 +167,8 @@ public sealed class OptionsState : IGameState
             Option.WindowMode => $"Window: {FormatWindowMode(settings.WindowMode)}",
             Option.Gpu => $"GPU: {GetGpuName(settings.PreferredAdapterIndex)}",
             Option.Audio => $"Audio: {(settings.AudioEnabled ? "On" : "Off")}",
+            Option.MasterVolume => $"Master Volume: {FormatSlider(settings.MasterVolume)}",
+            Option.MusicVolume => $"Music Volume:  {FormatSlider(settings.MusicVolume)}",
             Option.ShowFps => $"Show FPS: {(settings.ShowFps ? "On" : "Off")}",
             Option.Back => "Back",
             _ => ""
@@ -183,10 +200,12 @@ public sealed class OptionsState : IGameState
             case Option.Audio:
                 settings.AudioEnabled = !settings.AudioEnabled;
                 _context.SoundManager.Enabled = settings.AudioEnabled;
-                if (!settings.AudioEnabled)
-                {
-                    _context.SoundManager.StopSong();
-                }
+                // Enabled setter stops music when turning off.
+                break;
+
+            case Option.MasterVolume:
+            case Option.MusicVolume:
+                // Adjust with Left/Right.
                 break;
 
             case Option.ShowFps:
@@ -197,6 +216,42 @@ public sealed class OptionsState : IGameState
                 _stateManager.Change(new IntroMenuState(_context, _stateManager));
                 break;
         }
+    }
+
+    private void HandleAdjust(Option option, int direction)
+    {
+        var settings = _context.Settings;
+        const float step = 0.05f;
+
+        switch (option)
+        {
+            case Option.MasterVolume:
+                settings.MasterVolume = Clamp01(settings.MasterVolume + direction * step);
+                _context.SoundManager.SetVolumes(settings.MasterVolume, settings.MusicVolume);
+                break;
+            case Option.MusicVolume:
+                settings.MusicVolume = Clamp01(settings.MusicVolume + direction * step);
+                _context.SoundManager.SetVolumes(settings.MasterVolume, settings.MusicVolume);
+                break;
+        }
+    }
+
+    private static string FormatSlider(float value)
+    {
+        value = Clamp01(value);
+        var filled = (int)System.MathF.Round(value * 10f);
+        if (filled < 0) filled = 0;
+        if (filled > 10) filled = 10;
+        var bar = new string('#', filled) + new string('-', 10 - filled);
+        var percent = (int)System.MathF.Round(value * 100f);
+        return $"[{bar}] {percent}%";
+    }
+
+    private static float Clamp01(float v)
+    {
+        if (v < 0f) return 0f;
+        if (v > 1f) return 1f;
+        return v;
     }
 
     private void CycleResolution()

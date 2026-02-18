@@ -12,6 +12,8 @@ public interface IInputService
     bool IsPausePressed();
     bool IsMenuUpPressed();
     bool IsMenuDownPressed();
+    bool IsMenuLeftPressed();
+    bool IsMenuRightPressed();
     bool IsMenuSelectPressed();
     bool IsMenuBackPressed();
 }

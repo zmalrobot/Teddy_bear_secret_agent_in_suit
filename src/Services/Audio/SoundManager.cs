@@ -19,7 +19,58 @@ public sealed class SoundManager
     private SoundEffectInstance? _fileMusicInstance;
     private SoundEffect? _fileMusicEffect;
 
-    public bool Enabled { get; set; } = true;
+    private bool _enabled = true;
+    private float _masterVolume = 1f;
+    private float _musicVolume = 1f;
+
+    public bool Enabled
+    {
+        get => _enabled;
+        set
+        {
+            if (_enabled == value)
+            {
+                return;
+            }
+
+            _enabled = value;
+            if (!_enabled)
+            {
+                StopSong();
+            }
+            else
+            {
+                ApplyMusicVolume();
+            }
+        }
+    }
+
+    public float MasterVolume
+    {
+        get => _masterVolume;
+        set
+        {
+            _masterVolume = Clamp01(value);
+            ApplyMusicVolume();
+        }
+    }
+
+    public float MusicVolume
+    {
+        get => _musicVolume;
+        set
+        {
+            _musicVolume = Clamp01(value);
+            ApplyMusicVolume();
+        }
+    }
+
+    public void SetVolumes(float masterVolume, float musicVolume)
+    {
+        _masterVolume = Clamp01(masterVolume);
+        _musicVolume = Clamp01(musicVolume);
+        ApplyMusicVolume();
+    }
 
     public void RegisterSoundEffect(string key, SoundEffect soundEffect)
     {
@@ -40,7 +91,7 @@ public sealed class SoundManager
 
         if (_soundEffects.TryGetValue(key, out var effect))
         {
-            effect.Play(volume, 0f, 0f);
+            effect.Play(Clamp01(volume) * _masterVolume, 0f, 0f);
         }
     }
 
@@ -59,6 +110,7 @@ public sealed class SoundManager
         if (_songs.TryGetValue(key, out var song))
         {
             MediaPlayer.IsRepeating = loop;
+            ApplyMusicVolume();
             MediaPlayer.Play(song);
             _currentSongKey = key;
             _currentFileSongPath = null;
@@ -99,6 +151,7 @@ public sealed class SoundManager
 
             StopFileMusicInstance();
             MediaPlayer.IsRepeating = loop;
+            ApplyMusicVolume();
             MediaPlayer.Play(song);
             _currentFileSongPath = fullPath;
             _currentSongKey = null;
@@ -116,6 +169,7 @@ public sealed class SoundManager
             _fileMusicEffect = SoundEffect.FromStream(stream);
             _fileMusicInstance = _fileMusicEffect.CreateInstance();
             _fileMusicInstance.IsLooped = loop;
+            _fileMusicInstance.Volume = _enabled ? _masterVolume * _musicVolume : 0f;
             _fileMusicInstance.Play();
             _currentFileSongPath = fullPath;
             _currentSongKey = null;
@@ -156,5 +210,30 @@ public sealed class SoundManager
             _fileMusicEffect.Dispose();
             _fileMusicEffect = null;
         }
+    }
+
+    private void ApplyMusicVolume()
+    {
+        var volume = _enabled ? _masterVolume * _musicVolume : 0f;
+        MediaPlayer.Volume = volume;
+
+        if (_fileMusicInstance != null)
+        {
+            try
+            {
+                _fileMusicInstance.Volume = volume;
+            }
+            catch
+            {
+                // Ignore.
+            }
+        }
+    }
+
+    private static float Clamp01(float value)
+    {
+        if (value < 0f) return 0f;
+        if (value > 1f) return 1f;
+        return value;
     }
 }

@@ -22,5 +22,15 @@ public sealed class GameSettings
 
     public bool AudioEnabled { get; set; } = true;
 
+    /// <summary>
+    /// Master volume applied to all audio (0..1).
+    /// </summary>
+    public float MasterVolume { get; set; } = 1f;
+
+    /// <summary>
+    /// Music-specific multiplier (0..1). Effective music volume is MasterVolume * MusicVolume.
+    /// </summary>
+    public float MusicVolume { get; set; } = 1f;
+
     public bool ShowFps { get; set; } = false;
 }

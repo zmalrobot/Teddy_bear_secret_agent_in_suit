@@ -79,6 +79,8 @@ public class Game1 : Game
         _spriteBatch = new SpriteBatch(GraphicsDevice);
         _debugFont = new PixelFont(GraphicsDevice);
         _camera ??= new Camera2D(GraphicsDevice.Viewport);
+        _soundManager.SetVolumes(_settings.MasterVolume, _settings.MusicVolume);
+        _soundManager.Enabled = _settings.AudioEnabled;
         _context = new GameContext(Content, _graphics, GraphicsDevice, Window, _spriteBatch, _inputService, _camera, _collisionSystem, _animationSystem, _soundManager, Exit, _settings);
         _stateManager.Push(new IntroMenuState(_context, _stateManager));
     }
