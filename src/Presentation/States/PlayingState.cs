@@ -37,8 +37,8 @@ public sealed class PlayingState : IGameState
     private Texture2D? _playerHandTexture;
     private string _appliedGunFile = string.Empty;
     private PlayerCharacter _appliedCharacter;
-    private readonly Dictionary<int, Texture2D> _enemyTextures = new();
-    private Texture2D? _enemyFallbackTexture;
+    private readonly Dictionary<int, EnemyVisualDefinition> _enemyVisuals = new();
+    private EnemyVisualDefinition? _enemyFallbackVisual;
     private Texture2D? _powerUpTexture;
     private Texture2D? _playerBulletTexture;
     private Texture2D? _enemyBulletTexture;
@@ -83,7 +83,7 @@ public sealed class PlayingState : IGameState
 
         _particleSystem = new ParticleSystem(_pixelTexture!);
         _powerUpSystem = new PowerUpSystem(_powerUpTexture!);
-        _enemyFactory = new EnemyFactory(() => _player.Position, _bulletFactory, _enemyTextures, _enemyFallbackTexture!);
+        _enemyFactory = new EnemyFactory(() => _player.Position, _bulletFactory, _enemyVisuals, _enemyFallbackVisual!);
         var waveManager = new WaveManager(_enemyFactory);
         waveManager.LoadWaves(CreateWavesFromLevelConfig(_level));
 
@@ -116,8 +116,9 @@ public sealed class PlayingState : IGameState
         DisposeTexture(ref _playerTexture);
         DisposeTexture(ref _playerGunTexture);
         DisposeTexture(ref _playerHandTexture);
-        DisposeEnemyTextures();
-        DisposeTexture(ref _enemyFallbackTexture);
+        DisposeEnemyVisuals();
+        _enemyFallbackVisual?.Texture.Dispose();
+        _enemyFallbackVisual = null;
         DisposeTexture(ref _powerUpTexture);
         DisposeTexture(ref _playerBulletTexture);
         DisposeTexture(ref _enemyBulletTexture);
@@ -383,10 +384,12 @@ public sealed class PlayingState : IGameState
         _playerTexture ??= ProceduralSpriteBuilder.CreatePlayerSheet(_context.GraphicsDevice);
 
         // Enemies: load from Content/Enemies/<id> (fallback to procedural blocks).
-        DisposeEnemyTextures();
-        DisposeTexture(ref _enemyFallbackTexture);
-        _enemyFallbackTexture = CreateSolidTexture(Color.DarkRed, 160, 160);
-        LoadEnemyTexturesForLevel(_level);
+        DisposeEnemyVisuals();
+        _enemyFallbackVisual?.Texture.Dispose();
+        _enemyFallbackVisual = null;
+        var fallbackTexture = CreateSolidTexture(Color.DarkRed, 32, 32);
+        _enemyFallbackVisual = new EnemyVisualDefinition(fallbackTexture, new List<EnemyClipDefinition>());
+        LoadEnemyVisualsForLevel(_level);
         _powerUpTexture = CreateSolidTexture(Color.LightGreen, 16, 16);
 
         // Bullet sheet exists; we still use small textures for bullets.
@@ -397,7 +400,7 @@ public sealed class PlayingState : IGameState
         BuildBackground();
     }
 
-    private void LoadEnemyTexturesForLevel(LevelConfig? level)
+    private void LoadEnemyVisualsForLevel(LevelConfig? level)
     {
         var ids = GetEnemyIds(level);
         if (ids.Count == 0)
@@ -407,26 +410,26 @@ public sealed class PlayingState : IGameState
 
         foreach (var enemyId in ids)
         {
-            if (_enemyTextures.ContainsKey(enemyId))
+            if (_enemyVisuals.ContainsKey(enemyId))
             {
                 continue;
             }
 
-            if (EnemyTextureCatalog.TryLoadEnemyIdleTexture(_context.GraphicsDevice, enemyId, out var tex) && tex != null)
+            if (EnemyVisualBuilder.TryBuild(_context.GraphicsDevice, enemyId, out var visual) && visual != null)
             {
-                _enemyTextures[enemyId] = tex;
+                _enemyVisuals[enemyId] = visual;
             }
         }
     }
 
-    private void DisposeEnemyTextures()
+    private void DisposeEnemyVisuals()
     {
-        foreach (var kvp in _enemyTextures)
+        foreach (var kvp in _enemyVisuals)
         {
-            kvp.Value.Dispose();
+            kvp.Value.Texture.Dispose();
         }
 
-        _enemyTextures.Clear();
+        _enemyVisuals.Clear();
     }
 
     private static string? TryResolvePlayerCharacterFolder(PlayerCharacter character)

@@ -33,7 +33,7 @@ public sealed class CollisionSystem
             {
                 foreach (var enemy in enemies)
                 {
-                    if (!enemy.IsActive)
+                    if (!enemy.IsActive || enemy.IsDying)
                     {
                         continue;
                     }
@@ -44,7 +44,7 @@ public sealed class CollisionSystem
                         enemy.TakeDamage(bullet.Damage, direction);
                         enemyDamaged(enemy, direction);
                         bullet.Deactivate();
-                        if (!enemy.IsActive)
+                        if (enemy.ConsumeJustDefeated())
                         {
                             enemyKilled(enemy);
                         }
@@ -67,7 +67,7 @@ public sealed class CollisionSystem
 
         foreach (var enemy in enemies)
         {
-            if (!enemy.IsActive)
+            if (!enemy.IsActive || enemy.IsDying)
             {
                 continue;
             }

@@ -9,40 +9,45 @@ public sealed class EnemyFactory
 {
     private readonly Func<Vector2> _playerPositionProvider;
     private readonly IBulletFactory _bulletFactory;
-    private readonly IReadOnlyDictionary<int, Texture2D> _enemyTexturesById;
-    private readonly Texture2D _fallbackTexture;
+    private readonly IReadOnlyDictionary<int, EnemyVisualDefinition> _enemyVisualsById;
+    private readonly EnemyVisualDefinition _fallbackVisual;
 
     public EnemyFactory(
         Func<Vector2> playerPositionProvider,
         IBulletFactory bulletFactory,
-        IReadOnlyDictionary<int, Texture2D> enemyTexturesById,
-        Texture2D fallbackTexture)
+        IReadOnlyDictionary<int, EnemyVisualDefinition> enemyVisualsById,
+        EnemyVisualDefinition fallbackVisual)
     {
         _playerPositionProvider = playerPositionProvider;
         _bulletFactory = bulletFactory;
-        _enemyTexturesById = enemyTexturesById;
-        _fallbackTexture = fallbackTexture;
+        _enemyVisualsById = enemyVisualsById;
+        _fallbackVisual = fallbackVisual;
     }
 
     public Enemy Create(int enemyId, Vector2 position)
     {
         var type = MapEnemyType(enemyId);
-        var texture = TryGetTexture(enemyId) ?? _fallbackTexture;
+        var visual = TryGetVisual(enemyId) ?? _fallbackVisual;
 
-        return type switch
+        Enemy enemy;
+
+        enemy = type switch
         {
-            EnemyType.Patrol => new PatrolEnemy(texture, position, _playerPositionProvider, _bulletFactory),
-            EnemyType.Charger => new ChargerEnemy(texture, position, _playerPositionProvider, _bulletFactory),
-            EnemyType.Turret => new TurretEnemy(texture, position, _playerPositionProvider, _bulletFactory),
-            _ => new PatrolEnemy(texture, position, _playerPositionProvider, _bulletFactory)
+            EnemyType.Patrol => new PatrolEnemy(visual.Texture, position, _playerPositionProvider, _bulletFactory),
+            EnemyType.Charger => new ChargerEnemy(visual.Texture, position, _playerPositionProvider, _bulletFactory),
+            EnemyType.Turret => new TurretEnemy(visual.Texture, position, _playerPositionProvider, _bulletFactory),
+            _ => new PatrolEnemy(visual.Texture, position, _playerPositionProvider, _bulletFactory)
         };
+
+        enemy.ApplyVisual(visual);
+        return enemy;
     }
 
-    private Texture2D? TryGetTexture(int enemyId)
+    private EnemyVisualDefinition? TryGetVisual(int enemyId)
     {
-        if (enemyId > 0 && _enemyTexturesById.TryGetValue(enemyId, out var tex))
+        if (enemyId > 0 && _enemyVisualsById.TryGetValue(enemyId, out var visual))
         {
-            return tex;
+            return visual;
         }
 
         return null;

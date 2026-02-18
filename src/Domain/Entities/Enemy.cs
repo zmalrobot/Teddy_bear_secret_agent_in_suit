@@ -1,15 +1,25 @@
 using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using BlipBlopClone.Core.Animation;
 using BlipBlopClone.Domain.Factories;
 
 namespace BlipBlopClone.Domain.Entities;
 
 public abstract class Enemy : Entity
 {
+    private const float RenderScale = 5f;
+    private const string ClipIdle = "idle";
+    private const string ClipWalk = "walk";
+    private const string ClipAttack = "attack";
+    private const string ClipHurt = "hurt";
+    private const string ClipDeath = "death";
+
     protected readonly Func<Vector2> PlayerPositionProvider;
     protected readonly IBulletFactory BulletFactory;
     private int _health;
+    private bool _isDying;
+    private bool _justDefeated;
 
     protected Enemy(Texture2D texture, Vector2 position, Func<Vector2> playerPositionProvider, IBulletFactory bulletFactory, int health = 3)
         : base(texture, position)
@@ -21,11 +31,121 @@ public abstract class Enemy : Entity
 
     public event Action<Bullet>? BulletFired;
 
+    public bool IsDying => _isDying;
+
+    public bool ConsumeJustDefeated()
+    {
+        if (!_justDefeated)
+        {
+            return false;
+        }
+
+        _justDefeated = false;
+        return true;
+    }
+
+    public void ApplyVisual(EnemyVisualDefinition visual)
+    {
+        if (visual == null || visual.Clips == null || visual.Clips.Count == 0)
+        {
+            return;
+        }
+
+        var animator = new SpriteAnimator();
+        foreach (var clip in visual.Clips)
+        {
+            if (clip.Frames == null || clip.Frames.Count == 0)
+            {
+                continue;
+            }
+
+            animator.AddClip(new AnimationClip(clip.Name, clip.Frames, clip.FramesPerSecond, clip.IsLooping));
+        }
+
+        Animator = animator;
+        Animator.Play(ClipIdle);
+    }
+
+    public override Rectangle BoundingBox
+    {
+        get
+        {
+            if (Animator != null && Animator.CurrentFrame != Rectangle.Empty)
+            {
+                return new Rectangle(
+                    (int)Position.X,
+                    (int)Position.Y,
+                    (int)(Animator.CurrentFrame.Width * RenderScale),
+                    (int)(Animator.CurrentFrame.Height * RenderScale));
+            }
+
+            return new Rectangle(
+                (int)Position.X,
+                (int)Position.Y,
+                (int)(Texture.Width * RenderScale),
+                (int)(Texture.Height * RenderScale));
+        }
+    }
+
+    public override void Draw(SpriteBatch spriteBatch)
+    {
+        var effects = IsFacingRight ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
+
+        if (Animator != null && Animator.CurrentFrame != Rectangle.Empty)
+        {
+            spriteBatch.Draw(
+                Texture,
+                Position,
+                Animator.CurrentFrame,
+                CurrentTint(),
+                0f,
+                Vector2.Zero,
+                RenderScale,
+                effects,
+                0f);
+        }
+        else
+        {
+            spriteBatch.Draw(
+                Texture,
+                Position,
+                null,
+                CurrentTint(),
+                0f,
+                Vector2.Zero,
+                RenderScale,
+                effects,
+                0f);
+        }
+    }
+
     public override void Update(GameTime gameTime)
     {
         if (!IsActive)
         {
             return;
+        }
+
+        if (_isDying)
+        {
+            Velocity = Vector2.Zero;
+            if (Animator == null || Animator.IsFinished)
+            {
+                Deactivate();
+            }
+
+            base.Update(gameTime);
+            return;
+        }
+
+        // If a non-looping clip (attack/hurt) finished, fall back to idle.
+        if (Animator != null && Animator.IsFinished)
+        {
+            if (!string.Equals(Animator.CurrentClipName, ClipIdle, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(Animator.CurrentClipName, ClipWalk, StringComparison.OrdinalIgnoreCase))
+            {
+                Animator.Play(ClipIdle);
+            }
         }
 
         UpdateBehavior(gameTime);
@@ -48,15 +168,27 @@ public abstract class Enemy : Entity
 
     protected void EmitBullet(Vector2 direction)
     {
-        var spawnPosition = Position + new Vector2(Texture.Width * 0.5f, Texture.Height * 0.5f);
+        Animator?.Play(ClipAttack);
+        Animator?.Restart();
+
+        var box = BoundingBox;
+        var spawnPosition = new Vector2(box.Center.X, box.Center.Y);
         var bullet = BulletFactory.CreateEnemyBullet(spawnPosition, direction);
         BulletFired?.Invoke(bullet);
     }
 
     public override void TakeDamage(int amount, Vector2? hitDirection = null)
     {
+        if (_isDying)
+        {
+            return;
+        }
+
         _health -= amount;
         TriggerFlash(Color.White, 0.08f);
+
+        Animator?.Play(ClipHurt);
+        Animator?.Restart();
         if (hitDirection.HasValue)
         {
             var dir = hitDirection.Value;
@@ -70,7 +202,11 @@ public abstract class Enemy : Entity
 
         if (_health <= 0)
         {
-            Deactivate();
+            _isDying = true;
+            _justDefeated = true;
+            Velocity = Vector2.Zero;
+            Animator?.Play(ClipDeath);
+            Animator?.Restart();
         }
     }
 }
