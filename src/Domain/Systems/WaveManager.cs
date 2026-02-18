@@ -12,6 +12,8 @@ public sealed class WaveManager
     private float _countdown;
 
     public int CurrentWave { get; private set; }
+    public int TotalWaves { get; private set; }
+    public int RemainingWaves => _waves.Count;
     public bool HasWaves => _waves.Count > 0 || CurrentWave > 0;
 
     public WaveManager(EnemyFactory enemyFactory)
@@ -23,9 +25,11 @@ public sealed class WaveManager
     public void LoadWaves(IEnumerable<WaveDefinition> definitions)
     {
         _waves.Clear();
+        TotalWaves = 0;
         foreach (var def in definitions)
         {
             _waves.Enqueue(def);
+            TotalWaves++;
         }
         CurrentWave = 0;
         _countdown = 2f;

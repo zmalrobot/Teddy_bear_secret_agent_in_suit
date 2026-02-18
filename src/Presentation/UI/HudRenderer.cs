@@ -1,3 +1,4 @@
+using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Domain.Entities;
@@ -7,40 +8,66 @@ namespace BlipBlopClone.Presentation.UI;
 
 public sealed class HudRenderer
 {
-    private readonly SpriteFont _font;
-    private readonly Texture2D _pixel;
+    private readonly PixelFont _font;
     private readonly LocalizationService _loc;
 
-    public HudRenderer(SpriteFont font, Texture2D pixel, LocalizationService localization)
+    public HudRenderer(PixelFont font, LocalizationService localization)
     {
         _font = font;
-        _pixel = pixel;
         _loc = localization;
     }
 
-    public void Draw(SpriteBatch spriteBatch, Player player, int score, int lives, int wave, float waveCountdown)
+    public void Draw(
+        SpriteBatch spriteBatch,
+        Player player,
+        string levelName,
+        int progressPercent,
+        string pauseHint)
     {
         var viewport = spriteBatch.GraphicsDevice.Viewport;
-        var padding = new Vector2(20f, 20f);
-        var textColor = Color.White;
-        spriteBatch.DrawString(_font, _loc.F("hud.hp", player.Health, player.MaxHitPoints), padding, textColor);
-        spriteBatch.DrawString(_font, _loc.F("hud.score", score), padding + new Vector2(0f, 24f), Color.Yellow);
-        spriteBatch.DrawString(_font, _loc.F("hud.lives", lives), padding + new Vector2(0f, 48f), Color.LightGreen);
-        var waveText = wave > 0 ? _loc.F("hud.wave", wave) : _loc.T("hud.preparing", "Preparing...");
-        spriteBatch.DrawString(_font, waveText, new Vector2(viewport.Width - 200f, padding.Y), Color.Cyan);
-        spriteBatch.DrawString(_font, _loc.F("hud.nextIn", waveCountdown), new Vector2(viewport.Width - 220f, padding.Y + 24f), Color.Cyan * 0.75f);
+        var padding = 20f;
+        var topY = padding;
+        const int scale = 2;
 
-        DrawHealthBar(spriteBatch, player, padding + new Vector2(0f, 70f));
+        // Top-left: pause indicator.
+        _font.DrawString(spriteBatch, pauseHint, new Vector2(padding, topY), Color.LightGray, scale);
+
+        // Top-center: player life.
+        var hpFormat = _loc.T("hud.hp", "HP: {0}/{1}");
+        var hpText = SafeFormat(hpFormat, player.Health, player.MaxHitPoints);
+        var hpSize = _font.MeasureString(hpText, scale);
+        _font.DrawString(spriteBatch, hpText, new Vector2((viewport.Width - hpSize.X) / 2f, topY), Color.White, scale);
+
+        // Top-right: current level name.
+        var levelSize = _font.MeasureString(levelName, scale);
+        _font.DrawString(
+            spriteBatch,
+            levelName,
+            new Vector2(viewport.Width - padding - levelSize.X, topY),
+            Color.White,
+            scale);
+
+        // Bottom-left: level progression percentage.
+        var progressFormat = _loc.T("hud.progress", "Progress: {0}%");
+        var progressText = SafeFormat(progressFormat, progressPercent);
+        var progressSize = _font.MeasureString(progressText, scale);
+        _font.DrawString(
+            spriteBatch,
+            progressText,
+            new Vector2(padding, viewport.Height - padding - progressSize.Y),
+            Color.LightGray,
+            scale);
     }
 
-    private void DrawHealthBar(SpriteBatch spriteBatch, Player player, Vector2 position)
+    private static string SafeFormat(string format, params object[] args)
     {
-        const int width = 200;
-        const int height = 12;
-        var backgroundRect = new Rectangle((int)position.X, (int)position.Y, width, height);
-        spriteBatch.Draw(_pixel, backgroundRect, Color.Black * 0.4f);
-        var percentage = player.Health / (float)player.MaxHitPoints;
-        var fillRect = new Rectangle(backgroundRect.X, backgroundRect.Y, (int)(width * percentage), height);
-        spriteBatch.Draw(_pixel, fillRect, Color.Red);
+        try
+        {
+            return string.Format(format, args);
+        }
+        catch
+        {
+            return format;
+        }
     }
 }

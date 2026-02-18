@@ -201,7 +201,7 @@ public sealed class OptionsState : IGameState
         var titleSize = _font.MeasureString(title, 4);
         _font.DrawString(spriteBatch, title, new Vector2((viewport.Width - titleSize.X) / 2f, 90f), Color.White, 4);
 
-        var hint = _context.Localization.T("hint.upDownEnterEscBack", "UP/DOWN + ENTER  |  ESC BACK");
+        var hint = _context.Localization.T("hint.upDownEnterEscBack", "UP/DOWN + LEFT/RIGHT + ENTER  |  ESC BACK");
         _font.DrawString(spriteBatch, hint, new Vector2(18f, viewport.Height - 40f), Color.LightGray, 2);
 
         if (_isPickingLanguage)

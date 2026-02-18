@@ -39,7 +39,7 @@ public sealed class PlayingState : IGameState
     private Texture2D? _playerBulletTexture;
     private Texture2D? _enemyBulletTexture;
     private Texture2D? _pixelTexture;
-    private SpriteFont? _font;
+    private PixelFont? _hudFont;
     private Player? _player;
     private int _score;
     private int _lives;
@@ -63,11 +63,9 @@ public sealed class PlayingState : IGameState
         TryPlayLevelMusic();
 
         CreateRuntimeTextures();
-        _font = SafeLoadFont("Fonts/Default");
-        if (_font != null && _pixelTexture != null)
-        {
-            _hud = new HudRenderer(_font, _pixelTexture, _context.Localization);
-        }
+        _hudFont?.Dispose();
+        _hudFont = new PixelFont(_context.GraphicsDevice);
+        _hud = new HudRenderer(_hudFont, _context.Localization);
 
         _bulletFactory = new BulletFactory(_playerBulletTexture!, _enemyBulletTexture!);
         _player = new Player(_playerTexture!, _spawnPoint, _context.InputService, _bulletFactory);
@@ -119,6 +117,9 @@ public sealed class PlayingState : IGameState
             _background.Dispose();
             _background = null;
         }
+
+        _hudFont?.Dispose();
+        _hudFont = null;
     }
 
     public void Update(GameTime gameTime)
@@ -161,9 +162,23 @@ public sealed class PlayingState : IGameState
         if (_hud != null)
         {
             spriteBatch.Begin(samplerState: SamplerState.PointClamp);
-            var wave = _world.WaveManager.CurrentWave;
-            var countdown = _world.WaveManager.GetCountdown();
-            _hud.Draw(spriteBatch, _world.Player, _score, _lives, wave, countdown);
+            var levelName = _level?.LevelName;
+            if (string.IsNullOrWhiteSpace(levelName))
+            {
+                levelName = _context.Localization.T("level.unknown", "Level");
+            }
+
+            var pauseHint = _context.Localization.T("hud.pauseHint", "PAUSE: ESC");
+
+            var totalWaves = _world.WaveManager.TotalWaves;
+            var progressPercent = 0;
+            if (totalWaves > 0)
+            {
+                var ratio = _world.WaveManager.CurrentWave / (float)totalWaves;
+                progressPercent = (int)MathHelper.Clamp(ratio * 100f, 0f, 100f);
+            }
+
+            _hud.Draw(spriteBatch, _world.Player, levelName, progressPercent, pauseHint);
             spriteBatch.End();
         }
     }
@@ -334,15 +349,5 @@ public sealed class PlayingState : IGameState
         }
     }
 
-    private SpriteFont? SafeLoadFont(string assetName)
-    {
-        try
-        {
-            return _context.Content.Load<SpriteFont>(assetName);
-        }
-        catch
-        {
-            return null;
-        }
-    }
+    // Note: Gameplay HUD uses PixelFont so it works without the MonoGame content pipeline.
 }
