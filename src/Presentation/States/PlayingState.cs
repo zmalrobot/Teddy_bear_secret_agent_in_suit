@@ -385,7 +385,7 @@ public sealed class PlayingState : IGameState
         // Enemies: load from Content/Enemies/<id> (fallback to procedural blocks).
         DisposeEnemyTextures();
         DisposeTexture(ref _enemyFallbackTexture);
-        _enemyFallbackTexture = CreateSolidTexture(Color.DarkRed, 32, 32);
+        _enemyFallbackTexture = CreateSolidTexture(Color.DarkRed, 160, 160);
         LoadEnemyTexturesForLevel(_level);
         _powerUpTexture = CreateSolidTexture(Color.LightGreen, 16, 16);
 

@@ -10,7 +10,9 @@ namespace BlipBlopClone.Content;
 
 public static class EnemyTextureCatalog
 {
-    private const int TargetSize = 32;
+    private const int BaseSize = 32;
+    private const int Scale = 5;
+    private const int TargetSize = BaseSize * Scale;
 
     public static bool TryLoadEnemyIdleTexture(GraphicsDevice graphicsDevice, int enemyId, out Texture2D? texture)
     {
