@@ -483,7 +483,53 @@ public sealed class OptionsState : IGameState
             index = 0;
         }
 
-        return adapters[index].Description;
+        return SanitizeForPixelFont(adapters[index].Description);
+    }
+
+    private static string SanitizeForPixelFont(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        // The pixel font used by the UI does not include many extended Unicode glyphs.
+        // Some GPU/driver descriptions contain symbols like ®/™ which would render as '?'.
+        var s = value
+            .Replace('®', ' ')
+            .Replace('™', ' ')
+            .Replace('©', ' ')
+            .Replace('(', ' ')
+            .Replace(')', ' ')
+            .Replace('\u00A0', ' '); // NBSP
+
+        var chars = new System.Text.StringBuilder(s.Length);
+        var lastWasSpace = false;
+
+        foreach (var ch in s)
+        {
+            // PixelFont doesn't necessarily include all punctuation, so keep a conservative set.
+            // Allowed: letters, digits, whitespace, and a few separators.
+            var isLetterOrDigit = (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
+            var isAllowedPunctuation = ch == ' ' || ch == '-' || ch == '_' || ch == '.';
+
+            var outChar = (isLetterOrDigit || isAllowedPunctuation) ? ch : ' ';
+
+            if (char.IsWhiteSpace(outChar))
+            {
+                if (!lastWasSpace)
+                {
+                    chars.Append(' ');
+                    lastWasSpace = true;
+                }
+                continue;
+            }
+
+            chars.Append(outChar);
+            lastWasSpace = false;
+        }
+
+        return chars.ToString().Trim();
     }
 
     private string FormatWindowMode(WindowMode mode) => mode switch
