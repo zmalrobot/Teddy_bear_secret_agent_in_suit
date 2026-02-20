@@ -17,7 +17,7 @@
 
   <!-- Copy the game's Content/ folder next to the editor build output (runtime-loaded assets, no MGCB) -->
   <ItemGroup>
-    <Content Include="..\Content\**\*.*" Link="Content\%(RecursiveDir)%(Filename)%(Extension)">
+    <Content Include="..\Game\Content\**\*.*" Link="Content\%(RecursiveDir)%(Filename)%(Extension)">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

@@ -28,7 +28,7 @@ dotnet build .\Game.sln
 ### Run
 
 ```bash
-dotnet run --project .\Game.csproj
+dotnet run --project .\Game\Game.csproj
 ```
 
 ### Watch (dev loop)

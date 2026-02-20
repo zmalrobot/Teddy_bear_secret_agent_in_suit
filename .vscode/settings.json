@@ -8,6 +8,9 @@
         "Get-CimInstance": true,
         "Start-Process": true,
         "Add-Type": true,
-        "Resolve-Path": true
+        "Resolve-Path": true,
+        "New-Item": true,
+        "Out-Null": true,
+        "Move-Item": true
     }
 }
