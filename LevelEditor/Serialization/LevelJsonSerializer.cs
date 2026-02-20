@@ -28,6 +28,15 @@ public sealed class LevelJsonSerializer
             LevelMusic = dto.LevelMusic,
         };
 
+        if (dto.Player is not null)
+        {
+            model.Player = new LevelPlayer
+            {
+                Position = new Vector2(dto.Player.Position.X, dto.Player.Position.Y),
+                Movement = string.IsNullOrWhiteSpace(dto.Player.Movement) ? "Idle" : dto.Player.Movement
+            };
+        }
+
         if (dto.EnemiesToKill is not null)
         {
             foreach (var enemy in dto.EnemiesToKill)
@@ -57,6 +66,13 @@ public sealed class LevelJsonSerializer
             LevelName = level.LevelName,
             LevelBackground = level.LevelBackground,
             LevelMusic = level.LevelMusic,
+            Player = level.Player is null
+                ? null
+                : new PlayerDto
+                {
+                    Position = new PositionDto { X = level.Player.Position.X, Y = level.Player.Position.Y },
+                    Movement = string.IsNullOrWhiteSpace(level.Player.Movement) ? "Idle" : level.Player.Movement
+                },
             EnemiesToKill = level.EnemiesToKill.Select(e => new EnemyToKillDto { EnemyId = e.EnemyId, Count = e.Count }).ToList(),
             Tiles = level.Tiles.Select(ToDto).ToList(),
             Objects = level.Objects.Select(ToDto).ToList(),

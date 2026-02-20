@@ -11,6 +11,9 @@
         "Resolve-Path": true,
         "New-Item": true,
         "Out-Null": true,
-        "Move-Item": true
+        "Move-Item": true,
+        "AlphaSum": true,
+        "ImgSize": true,
+        "ForEach-Object": true
     }
 }

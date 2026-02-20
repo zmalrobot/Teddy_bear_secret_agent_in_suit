@@ -8,6 +8,8 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 using System.Text.RegularExpressions;
 
 namespace KillTheBrainrot.LevelEditor.Editor;
@@ -36,6 +38,8 @@ public sealed class EditorApp : IDisposable
     private AssetDiscoveryService? _assetDiscovery;
     private LevelCreationService? _levelCreation;
 
+    private bool _autoContentRootAttempted;
+
     private List<string> _levelKeys = new();
     private int _selectedLevelIndex = 0;
     private bool _levelDropdownOpen;
@@ -46,6 +50,9 @@ public sealed class EditorApp : IDisposable
     private const int GridSize = 32;
     private const int LevelGridTilesWide = 350;
     private const int LevelGridTilesHigh = 30;
+    private const int PlayerFrameSize = 128;
+    private const int PlayerWidth = 32;
+    private const int PlayerHeight = 64;
 
     private LevelModel? _level;
     private string? _loadedLevelKey;
@@ -53,6 +60,16 @@ public sealed class EditorApp : IDisposable
     private IReadOnlyList<AssetItem> _tileAssets = Array.Empty<AssetItem>();
     private IReadOnlyList<AssetItem> _objectAssets = Array.Empty<AssetItem>();
     private IReadOnlyList<AssetItem> _backgroundAssets = Array.Empty<AssetItem>();
+
+    private bool _placingPlayer;
+    private bool _playerSelected;
+    private bool _draggingPlayer;
+    private Vector2 _playerDragOffset;
+
+    private string? _playerIdleSheetPathCached;
+    private Rectangle? _playerIdleSourceCached;
+    private string? _playerIdleResolvedPathCached;
+    private string? _playerIdleResolvedForContentRoot;
 
     private int _tileAssetIndex = -1;
     private int _objectAssetIndex = -1;
@@ -124,6 +141,22 @@ public sealed class EditorApp : IDisposable
 
         // Runtime font (no MGCB). Uses Content/Fonts/*.ttf
         var fontPath = Path.Combine(_paths.ContentRoot, "Fonts", "PixelifySans-Regular.ttf");
+        if (!File.Exists(fontPath) && !_autoContentRootAttempted)
+        {
+            _autoContentRootAttempted = true;
+            if (TryAutoDetectGameContentRoot(out var detectedRoot))
+            {
+                _settings.ContentRoot = detectedRoot;
+                _settingsStore.Save(_settings);
+                _paths = new EditorPaths(detectedRoot);
+                _contentRootBuffer = detectedRoot;
+                RecreateServicesForPaths();
+                RefreshLevels();
+
+                fontPath = Path.Combine(_paths.ContentRoot, "Fonts", "PixelifySans-Regular.ttf");
+            }
+        }
+
         if (!File.Exists(fontPath))
             throw new FileNotFoundException("Editor font not found", fontPath);
 
@@ -136,6 +169,48 @@ public sealed class EditorApp : IDisposable
 
         fontSystem.AddFont(File.ReadAllBytes(fontPath));
         _font = fontSystem.GetFont(18);
+    }
+
+    private static bool TryAutoDetectGameContentRoot(out string contentRoot)
+    {
+        // This supports local dev where Content isn't copied to the editor output on build.
+        static bool LooksLikeContentRoot(string root)
+        {
+            return Directory.Exists(Path.Combine(root, "Levels"))
+                && Directory.Exists(Path.Combine(root, "Backgrounds"))
+                && Directory.Exists(Path.Combine(root, "Fonts"))
+                && File.Exists(Path.Combine(root, "Fonts", "PixelifySans-Regular.ttf"));
+        }
+
+        try
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            for (var i = 0; i < 10 && dir is not null; i++)
+            {
+                var candidate1 = Path.Combine(dir.FullName, "Game", "Content");
+                if (LooksLikeContentRoot(candidate1))
+                {
+                    contentRoot = candidate1;
+                    return true;
+                }
+
+                var candidate2 = Path.Combine(dir.FullName, "Content");
+                if (LooksLikeContentRoot(candidate2))
+                {
+                    contentRoot = candidate2;
+                    return true;
+                }
+
+                dir = dir.Parent;
+            }
+        }
+        catch
+        {
+            // Ignore and fail.
+        }
+
+        contentRoot = string.Empty;
+        return false;
     }
 
     public void Update(GameTime gameTime)
@@ -297,6 +372,22 @@ public sealed class EditorApp : IDisposable
         var pad = 10;
         var y = rect.Y + pad;
 
+        Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), "Player");
+        y += 24;
+
+        var playerBtn = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, 28);
+        var hasPlayer = _level?.Player is not null;
+        var playerLabel = hasPlayer ? "Move Player" : "Place Player";
+        if (Widgets.Button(sb, ui, playerBtn, playerLabel, enabled: _level is not null))
+        {
+            _placingPlayer = true;
+            _activeBrush = null;
+            _tileAssetIndex = -1;
+            _objectAssetIndex = -1;
+        }
+
+        y += 38;
+
         Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), "Tiles");
         y += 24;
 
@@ -338,11 +429,34 @@ public sealed class EditorApp : IDisposable
         Widgets.Label(sb, ui, new Vector2(x, y), "Inspector");
         y += 28;
 
-        var inspectorEnabled = _selectedEntity is not null;
+        var inspectorEnabled = _selectedEntity is not null || _playerSelected;
         if (inspectorEnabled)
             SyncInspectorBuffersIfNeeded(ui);
 
-        if (inspectorEnabled)
+        if (_playerSelected && _level?.Player is not null)
+        {
+            y = DrawNumberField(sb, ui, x, y, "Pos X", ref _posX, v => SetPlayerPositionFromInspector(x: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, "Pos Y", ref _posY, v => SetPlayerPositionFromInspector(yBottomLeft: v), enabled: true);
+
+            y += 8;
+            var empty = string.Empty;
+            y = DrawNumberField(sb, ui, x, y, "Col X", ref empty, _ => { }, enabled: false);
+            y = DrawNumberField(sb, ui, x, y, "Col Y", ref empty, _ => { }, enabled: false);
+            y = DrawNumberField(sb, ui, x, y, "Col W", ref empty, _ => { }, enabled: false);
+            y = DrawNumberField(sb, ui, x, y, "Col H", ref empty, _ => { }, enabled: false);
+
+            y += 8;
+            var trigger = false;
+            _ = Widgets.Checkbox(sb, ui, new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24), "IsTrigger", trigger, enabled: false);
+
+            y += 34;
+            var texLabel = _playerIdleResolvedPathCached is null
+                ? "Texture: (missing)"
+                : $"Texture: {MakeContentRelative(_playerIdleResolvedPathCached)}";
+            Widgets.Label(sb, ui, new Vector2(x, y), texLabel, new Color(180, 180, 180));
+            y += 26;
+        }
+        else if (_selectedEntity is not null)
         {
             y = DrawNumberField(sb, ui, x, y, "Pos X", ref _posX, v => SetSelectedPositionFromInspector(x: v), enabled: true);
             y = DrawNumberField(sb, ui, x, y, "Pos Y", ref _posY, v => SetSelectedPositionFromInspector(yBottomLeft: v), enabled: true);
@@ -472,6 +586,8 @@ public sealed class EditorApp : IDisposable
         // Entities
         DrawEntities(sb, rect);
 
+        DrawPlayer(sb, rect);
+
         if (_showColliders)
             DrawColliders(sb, rect);
 
@@ -486,6 +602,11 @@ public sealed class EditorApp : IDisposable
 
             if (_showColliders)
                 DrawColliderHandles(sb, ui, rect, _selectedEntity.Collider);
+        }
+        else if (_playerSelected && _level?.Player is not null)
+        {
+            var screenRect = WorldRectToScreen(GetPlayerWorldRect(_level.Player.Position), rect);
+            ui.Primitives.DrawRect(sb, screenRect, new Color(240, 240, 255), 2);
         }
 
         // Status
@@ -770,6 +891,231 @@ public sealed class EditorApp : IDisposable
         sb.Draw(tex, screenPos, Color.White);
     }
 
+    private void DrawPlayer(SpriteBatch sb, Rectangle canvas)
+    {
+        if (_level?.Player is null)
+            return;
+
+        var texPath = ResolvePlayerIdleTexturePath();
+        var screenPos = _camera.WorldToScreen(_level.Player.Position, canvas);
+
+        var dest = new Rectangle((int)screenPos.X, (int)screenPos.Y, PlayerWidth, PlayerHeight);
+
+        if (_textures is null)
+        {
+            DrawMissingPlayerMarker(sb, dest);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(texPath) || !File.Exists(texPath))
+        {
+            DrawMissingPlayerMarker(sb, dest);
+            return;
+        }
+
+        var tex = _textures.GetOrLoad(texPath);
+        var src = GetPlayerIdleSourceRect(texPath, tex);
+        // Draw sprite scaled to fill 32x64. No background fill (transparent stays transparent).
+        sb.Draw(tex, destinationRectangle: dest, sourceRectangle: src, color: Color.White);
+    }
+
+    private void DrawMissingPlayerMarker(SpriteBatch sb, Rectangle dest)
+    {
+        if (_primitives is null)
+            return;
+
+        // No fill: keep the canvas fully visible (transparent background requirement).
+        _primitives.DrawRect(sb, dest, new Color(255, 255, 255, 220), 2);
+        _primitives.DrawLine(sb, new Vector2(dest.Left, dest.Top), new Vector2(dest.Right, dest.Bottom), new Color(255, 255, 255, 180), 2f);
+        _primitives.DrawLine(sb, new Vector2(dest.Right, dest.Top), new Vector2(dest.Left, dest.Bottom), new Color(255, 255, 255, 180), 2f);
+    }
+
+    private Rectangle GetPlayerIdleSourceRect(string sheetPath, Texture2D tex)
+    {
+        if (_playerIdleSourceCached.HasValue && string.Equals(_playerIdleSheetPathCached, sheetPath, StringComparison.OrdinalIgnoreCase))
+            return _playerIdleSourceCached.Value;
+
+        // Scan the sprite sheet in frame tiles and pick the first tile that contains any non-transparent pixel.
+        // Then crop to the tight alpha bounds so the sprite fills the 32x64 footprint.
+        try
+        {
+            using var img = Image.Load<Rgba32>(sheetPath);
+            var fw = Math.Min(PlayerFrameSize, img.Width);
+            var fh = Math.Min(PlayerFrameSize, img.Height);
+            var maxX = img.Width - fw;
+            var maxY = img.Height - fh;
+
+            for (var y = 0; y <= maxY; y += fh)
+            {
+                for (var x = 0; x <= maxX; x += fw)
+                {
+                    if (TileHasAnyAlpha(img, x, y, fw, fh))
+                    {
+                        _playerIdleSheetPathCached = sheetPath;
+
+                        if (TryGetAlphaBounds(img, x, y, fw, fh, out var bounds))
+                        {
+                            // Add a tiny padding to avoid trimming antialiased edges.
+                            const int pad = 1;
+                            var bx = Math.Max(x, bounds.X - pad);
+                            var by = Math.Max(y, bounds.Y - pad);
+                            var br = Math.Min(x + fw, bounds.Right + pad);
+                            var bb = Math.Min(y + fh, bounds.Bottom + pad);
+                            _playerIdleSourceCached = new Rectangle(bx, by, Math.Max(1, br - bx), Math.Max(1, bb - by));
+                        }
+                        else
+                        {
+                            _playerIdleSourceCached = new Rectangle(x, y, fw, fh);
+                        }
+
+                        return _playerIdleSourceCached.Value;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Ignore and fall back.
+        }
+
+        _playerIdleSheetPathCached = sheetPath;
+        _playerIdleSourceCached = new Rectangle(0, 0, Math.Min(PlayerFrameSize, tex.Width), Math.Min(PlayerFrameSize, tex.Height));
+        return _playerIdleSourceCached.Value;
+    }
+
+    private string? ResolvePlayerIdleTexturePath()
+    {
+        // Cache per content root to avoid Directory I/O each frame.
+        if (string.Equals(_playerIdleResolvedForContentRoot, _paths.ContentRoot, StringComparison.OrdinalIgnoreCase))
+            return _playerIdleResolvedPathCached;
+
+        _playerIdleResolvedForContentRoot = _paths.ContentRoot;
+        _playerIdleResolvedPathCached = null;
+        _playerIdleSheetPathCached = null;
+        _playerIdleSourceCached = null;
+
+        var root = _paths.ContentRoot;
+
+        // Preferred layout (used in the Game project): Content/Player/Sprites/Idle.png
+        var spritesIdle = Path.Combine(root, "Player", "Sprites", "Idle.png");
+        if (File.Exists(spritesIdle))
+        {
+            _playerIdleResolvedPathCached = spritesIdle;
+            return _playerIdleResolvedPathCached;
+        }
+
+        // Editor output content layout: Content/Player/Characters/<name>/Idle1.png etc.
+        var charsRoot = Path.Combine(root, "Player", "Characters");
+        if (Directory.Exists(charsRoot))
+        {
+            try
+            {
+                var candidates = Directory.EnumerateFiles(charsRoot, "Idle*.png", SearchOption.AllDirectories)
+                    .Where(p => Path.GetFileName(p).StartsWith("Idle", StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                var pick = candidates.FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(pick) && File.Exists(pick))
+                {
+                    _playerIdleResolvedPathCached = pick;
+                    return _playerIdleResolvedPathCached;
+                }
+            }
+            catch
+            {
+                // Ignore and fall back.
+            }
+        }
+
+        // Last resort: try to find ANY Idle.png under Player.
+        var playerRoot = Path.Combine(root, "Player");
+        if (Directory.Exists(playerRoot))
+        {
+            try
+            {
+                var any = Directory.EnumerateFiles(playerRoot, "Idle*.png", SearchOption.AllDirectories)
+                    .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                    .FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(any) && File.Exists(any))
+                {
+                    _playerIdleResolvedPathCached = any;
+                    return _playerIdleResolvedPathCached;
+                }
+            }
+            catch
+            {
+                // Ignore.
+            }
+        }
+
+        return null;
+    }
+
+    private string MakeContentRelative(string absolutePath)
+    {
+        try
+        {
+            var root = _paths.ContentRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (absolutePath.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            {
+                var rel = absolutePath.Substring(root.Length);
+                return rel.Replace(Path.DirectorySeparatorChar, '/');
+            }
+        }
+        catch
+        {
+            // Ignore.
+        }
+
+        return absolutePath;
+    }
+
+    private static bool TileHasAnyAlpha(Image<Rgba32> img, int x, int y, int w, int h)
+    {
+        for (var yy = y; yy < y + h; yy++)
+        {
+            for (var xx = x; xx < x + w; xx++)
+            {
+                if (img[xx, yy].A != 0)
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryGetAlphaBounds(Image<Rgba32> img, int x, int y, int w, int h, out Rectangle bounds)
+    {
+        var minX = int.MaxValue;
+        var minY = int.MaxValue;
+        var maxX = int.MinValue;
+        var maxY = int.MinValue;
+
+        for (var yy = y; yy < y + h; yy++)
+        {
+            for (var xx = x; xx < x + w; xx++)
+            {
+                if (img[xx, yy].A == 0)
+                    continue;
+
+                if (xx < minX) minX = xx;
+                if (yy < minY) minY = yy;
+                if (xx > maxX) maxX = xx;
+                if (yy > maxY) maxY = yy;
+            }
+        }
+
+        if (minX == int.MaxValue)
+        {
+            bounds = default;
+            return false;
+        }
+
+        bounds = new Rectangle(minX, minY, (maxX - minX) + 1, (maxY - minY) + 1);
+        return true;
+    }
+
     private void DrawColliders(SpriteBatch sb, Rectangle canvas)
     {
         if (_level is null || _primitives is null)
@@ -957,6 +1303,13 @@ public sealed class EditorApp : IDisposable
 
         var mouseWorld = _camera.ScreenToWorld(_input.MousePositionVector2(), canvas);
 
+        if (_placingPlayer && _input.LeftPressed)
+        {
+            TryPlaceOrMovePlayer(mouseWorld);
+            _placingPlayer = false;
+            return;
+        }
+
         // Collider handle dragging
         if (_selectedEntity is not null && _showColliders)
         {
@@ -1027,9 +1380,43 @@ public sealed class EditorApp : IDisposable
             }
         }
 
+        // Player dragging
+        if (_playerSelected && _level?.Player is not null)
+        {
+            if (_input.LeftPressed && HitTestPlayer(mouseWorld))
+            {
+                _draggingPlayer = true;
+                _playerDragOffset = mouseWorld - _level.Player.Position;
+                return;
+            }
+
+            if (_draggingPlayer)
+            {
+                if (!_input.LeftDown)
+                {
+                    _draggingPlayer = false;
+                }
+                else
+                {
+                    var newPos = Snap(mouseWorld - _playerDragOffset);
+                    newPos = ClampPlayerToBounds(newPos);
+                    if (CanPlacePlayerAt(newPos))
+                        _level.Player.Position = newPos;
+                }
+
+                return;
+            }
+        }
+
         // Selection / placement
         if (_input.LeftPressed)
         {
+            if (HitTestPlayer(mouseWorld))
+            {
+                SelectPlayer();
+                return;
+            }
+
             var hit = HitTestEntity(mouseWorld);
             if (hit is not null)
             {
@@ -1044,17 +1431,95 @@ public sealed class EditorApp : IDisposable
             else
             {
                 _selectedEntity = null;
+                _playerSelected = false;
             }
         }
 
         if (_input.RightPressed)
         {
+            if (HitTestPlayer(mouseWorld))
+            {
+                SelectPlayer();
+                return;
+            }
+
             var hit = HitTestEntity(mouseWorld);
             if (hit is not null)
                 SelectEntity(hit);
             else
+            {
                 _selectedEntity = null;
+                _playerSelected = false;
+            }
         }
+    }
+
+    private static Rectangle GetPlayerWorldRect(Vector2 pos)
+    {
+        return new Rectangle((int)pos.X, (int)pos.Y, PlayerWidth, PlayerHeight);
+    }
+
+    private bool HitTestPlayer(Vector2 mouseWorld)
+    {
+        if (_level?.Player is null)
+            return false;
+
+        var p = new Point((int)MathF.Floor(mouseWorld.X), (int)MathF.Floor(mouseWorld.Y));
+        return GetPlayerWorldRect(_level.Player.Position).Contains(p);
+    }
+
+    private void SelectPlayer()
+    {
+        _selectedEntity = null;
+        _activeHandle = ColliderHandle.None;
+        _draggingEntity = false;
+        _playerSelected = true;
+        _draggingPlayer = false;
+    }
+
+    private Vector2 ClampPlayerToBounds(Vector2 pos)
+    {
+        var bounds = GetLevelWorldBounds();
+        return new Vector2(
+            Math.Clamp(pos.X, bounds.Left, Math.Max(bounds.Left, bounds.Right - PlayerWidth)),
+            Math.Clamp(pos.Y, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - PlayerHeight)));
+    }
+
+    private bool CanPlacePlayerAt(Vector2 pos)
+    {
+        if (_level is null)
+            return false;
+
+        var r = GetPlayerWorldRect(ClampPlayerToBounds(pos));
+        foreach (var t in _level.Tiles)
+        {
+            if (r.Intersects(t.Collider))
+                return false;
+        }
+
+        return true;
+    }
+
+    private void TryPlaceOrMovePlayer(Vector2 mouseWorld)
+    {
+        if (_level is null)
+            return;
+
+        var pos = ClampPlayerToBounds(Snap(mouseWorld));
+        if (!CanPlacePlayerAt(pos))
+        {
+            ShowToast("Player cannot be placed on a tile", new Color(255, 200, 200));
+            return;
+        }
+
+        _level.Player ??= new LevelPlayer { Movement = "Idle" };
+        if (string.IsNullOrWhiteSpace(_level.Player.Movement))
+            _level.Player.Movement = "Idle";
+
+        _level.Player.Position = pos;
+        _playerSelected = true;
+        _selectedEntity = null;
+        _draggingPlayer = false;
     }
 
     private void ApplyHandleDrag(Vector2 mouseWorld)
@@ -1180,6 +1645,9 @@ public sealed class EditorApp : IDisposable
         _selectedEntity = entity;
         _draggingEntity = false;
         _activeHandle = ColliderHandle.None;
+        _playerSelected = false;
+        _placingPlayer = false;
+        _draggingPlayer = false;
 
         _posX = entity.Position.X.ToString("0.##");
         _posY = entity.Position.Y.ToString("0.##");
@@ -1206,6 +1674,12 @@ public sealed class EditorApp : IDisposable
     {
         if (_level is null || _loadedLevelKey is null)
             return;
+
+        if (_level.Player is null)
+        {
+            ShowToast("Level must have a player", new Color(255, 200, 200));
+            return;
+        }
 
         try
         {
@@ -1253,6 +1727,9 @@ public sealed class EditorApp : IDisposable
         _selectedEntity = null;
         _activeHandle = ColliderHandle.None;
         _draggingEntity = false;
+        _playerSelected = false;
+        _placingPlayer = false;
+        _draggingPlayer = false;
 
         var levelKey = _levelKeys[Math.Clamp(_selectedLevelIndex, 0, _levelKeys.Count - 1)];
         var jsonPath = _paths.GetLevelJsonPath(levelKey);
@@ -1260,6 +1737,9 @@ public sealed class EditorApp : IDisposable
         {
             _level = _serializer.LoadFromFile(jsonPath);
             _loadedLevelKey = levelKey;
+
+            if (_level.Player is not null && string.IsNullOrWhiteSpace(_level.Player.Movement))
+                _level.Player.Movement = "Idle";
         }
         catch (Exception ex)
         {
@@ -1326,6 +1806,11 @@ public sealed class EditorApp : IDisposable
             if (_gd is not null)
                 _textures.Initialize(_gd);
         }
+
+        _playerIdleSheetPathCached = null;
+        _playerIdleSourceCached = null;
+        _playerIdleResolvedPathCached = null;
+        _playerIdleResolvedForContentRoot = null;
 
         RefreshLevels();
 
@@ -1495,19 +1980,55 @@ public sealed class EditorApp : IDisposable
 
     private void SyncInspectorBuffersIfNeeded(UiContext ui)
     {
-        if (_selectedEntity is null)
+        if (_selectedEntity is null && !(_playerSelected && _level?.Player is not null))
             return;
 
         // If a textbox is focused we avoid overwriting its text mid-edit.
         if (ui.FocusedControl is not null)
             return;
 
-        _posX = _selectedEntity.Position.X.ToString("0.##");
-        _posY = WorldYToBottomLeft(_selectedEntity.Position.Y).ToString("0.##");
-        _colX = _selectedEntity.Collider.X.ToString();
-        _colY = WorldYToBottomLeft(_selectedEntity.Collider.Y).ToString("0.##");
-        _colW = _selectedEntity.Collider.Width.ToString();
-        _colH = _selectedEntity.Collider.Height.ToString();
+        if (_playerSelected && _level?.Player is not null)
+        {
+            _posX = _level.Player.Position.X.ToString("0.##");
+            _posY = WorldYToBottomLeft(_level.Player.Position.Y).ToString("0.##");
+            _colX = string.Empty;
+            _colY = string.Empty;
+            _colW = string.Empty;
+            _colH = string.Empty;
+            return;
+        }
+
+        _posX = _selectedEntity!.Position.X.ToString("0.##");
+        _posY = WorldYToBottomLeft(_selectedEntity!.Position.Y).ToString("0.##");
+        _colX = _selectedEntity!.Collider.X.ToString();
+        _colY = WorldYToBottomLeft(_selectedEntity!.Collider.Y).ToString("0.##");
+        _colW = _selectedEntity!.Collider.Width.ToString();
+        _colH = _selectedEntity!.Collider.Height.ToString();
+    }
+
+    private void SetPlayerPositionFromInspector(float? x = null, float? yBottomLeft = null)
+    {
+        if (_level?.Player is null)
+            return;
+
+        var bounds = GetLevelWorldBounds();
+
+        var desiredX = x ?? _level.Player.Position.X;
+        var desiredY = _level.Player.Position.Y;
+        if (yBottomLeft.HasValue)
+            desiredY = BottomLeftYToWorld(yBottomLeft.Value);
+
+        var clamped = new Vector2(
+            Math.Clamp(desiredX, bounds.Left, Math.Max(bounds.Left, bounds.Right - PlayerWidth)),
+            Math.Clamp(desiredY, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - PlayerHeight)));
+
+        if (!CanPlacePlayerAt(clamped))
+        {
+            ShowToast("Player cannot be placed on a tile", new Color(255, 200, 200));
+            return;
+        }
+
+        _level.Player.Position = clamped;
     }
 
     private void SetSelectedPosition(float? x = null, float? y = null)

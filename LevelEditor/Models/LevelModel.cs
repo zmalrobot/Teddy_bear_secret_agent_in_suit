@@ -11,6 +11,8 @@ public sealed class LevelModel
     public string LevelBackground { get; set; } = string.Empty;
     public string LevelMusic { get; set; } = string.Empty;
 
+    public LevelPlayer? Player { get; set; }
+
     public List<EnemyToKill> EnemiesToKill { get; } = new();
     public List<PlacedTile> Tiles { get; } = new();
     public List<PlacedObject> Objects { get; } = new();

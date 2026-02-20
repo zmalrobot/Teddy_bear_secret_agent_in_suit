@@ -36,6 +36,11 @@ public sealed class LevelConfig
     /// </summary>
     public List<PlacedEntityConfig> Objects { get; set; } = new();
 
+    /// <summary>
+    /// Player spawn for the level. Authored in pixel-art units (same coordinate space as Tiles/Objects).
+    /// </summary>
+    public LevelPlayerConfig? Player { get; set; }
+
     // NOTE: The name is intentionally spelled to match the requested JSON schema.
     [JsonIgnore]
     public bool LevelAvaiable { get; set; } = false;
@@ -45,6 +50,14 @@ public sealed class LevelConfig
 
     [JsonIgnore]
     public string? SourceFilePath { get; set; }
+}
+
+public sealed class LevelPlayerConfig
+{
+    public LevelPositionConfig Position { get; set; } = new();
+
+    // Optional; runtime defaults to idle state.
+    public string Movement { get; set; } = "Idle";
 }
 
 public sealed class LevelEnemyRequirement

@@ -106,7 +106,7 @@ public sealed class PlayingState : IGameState
         var floorY = GetFloorSurfaceY();
         _floorSurfaceY = floorY;
 
-        _spawnPoint = new Vector2(96f, floorY - SpriteFrameSize * PlayerRenderScale);
+        _spawnPoint = ResolvePlayerSpawnPoint(_level, floorY);
         _player = new Player(_playerTexture!, _spawnPoint, _context.InputService, _bulletFactory);
         _player.GroundLevel = floorY;
         ApplyPlayerEquipment(force: true);
@@ -127,6 +127,23 @@ public sealed class PlayingState : IGameState
         _world.PlayerDamaged += OnPlayerDamaged;
         _world.PowerUpApplied += OnPowerUpApplied;
         _world.LoadLevel(_player, staticColliders: _levelSolidColliders);
+    }
+
+    private static Vector2 ResolvePlayerSpawnPoint(LevelConfig? level, float floorY)
+    {
+        // Back-compat default.
+        var fallback = new Vector2(96f, floorY - SpriteFrameSize * PlayerRenderScale);
+
+        var p = level?.Player;
+        if (p?.Position == null)
+        {
+            return fallback;
+        }
+
+        // Level is authored in pixel-art units; player runtime uses scaled pixels.
+        var author = new Vector2(p.Position.X, p.Position.Y);
+        var world = author * PlayerRenderScale;
+        return world;
     }
 
     public void OnExit()
