@@ -172,11 +172,11 @@ public sealed class EditorApp : IDisposable
 
         sb.Begin(samplerState: SamplerState.PointClamp);
 
-        DrawTopBar(sb, ui, topBar);
+        // Draw main panels first, then the top bar last so dropdowns/overlays are not hidden.
         DrawLeftPanel(sb, ui, leftPanel);
         DrawRightPanel(sb, ui, rightPanel);
         DrawCanvas(sb, ui, canvas);
-
+        DrawTopBar(sb, ui, topBar);
         DrawToast(sb, ui, topBar);
 
         // Persist focus state for next frame.
