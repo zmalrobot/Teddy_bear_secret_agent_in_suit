@@ -73,6 +73,12 @@ public sealed class EditorApp : IDisposable
     private DateTime _toastUntilUtc;
     private Color _toastColor = Color.White;
 
+    private bool _hScrollDragging;
+    private int _hScrollGrabOffsetX;
+
+    private bool _vScrollDragging;
+    private int _vScrollGrabOffsetY;
+
     public EditorApp()
     {
         _settings = _settingsStore.Load();
@@ -485,7 +491,124 @@ public sealed class EditorApp : IDisposable
         // Status
         var mouseWorld = _camera.ScreenToWorld(_input.MousePositionVector2(), rect);
         var snap = Snap(mouseWorld);
-        Widgets.Label(sb, ui, new Vector2(rect.X + 8, rect.Bottom - 24), $"Mouse: {snap.X:0},{snap.Y:0}  Cam: {_camera.Position.X:0},{_camera.Position.Y:0}", new Color(170, 170, 170));
+
+        var statusY = rect.Bottom - 24;
+        if (TryGetHorizontalScrollbarRects(rect, out var barRect, out _))
+            statusY = barRect.Y - 24 - 6;
+        Widgets.Label(sb, ui, new Vector2(rect.X + 8, statusY), $"Mouse: {snap.X:0},{snap.Y:0}  Cam: {_camera.Position.X:0},{_camera.Position.Y:0}", new Color(170, 170, 170));
+
+        DrawHorizontalScrollbar(sb, ui, rect);
+        DrawVerticalScrollbar(sb, ui, rect);
+    }
+
+    private void DrawHorizontalScrollbar(SpriteBatch sb, UiContext ui, Rectangle canvas)
+    {
+        if (!TryGetHorizontalScrollbarRects(canvas, out var bar, out var thumb))
+            return;
+
+        ui.Primitives.FillRect(sb, bar, new Color(16, 16, 18));
+        ui.Primitives.DrawRect(sb, bar, new Color(60, 60, 66));
+
+        var thumbColor = _hScrollDragging ? new Color(130, 130, 140) : new Color(100, 100, 110);
+        ui.Primitives.FillRect(sb, thumb, thumbColor);
+        ui.Primitives.DrawRect(sb, thumb, new Color(60, 60, 66));
+    }
+
+    private void DrawVerticalScrollbar(SpriteBatch sb, UiContext ui, Rectangle canvas)
+    {
+        if (!TryGetVerticalScrollbarRects(canvas, out var bar, out var thumb))
+            return;
+
+        ui.Primitives.FillRect(sb, bar, new Color(16, 16, 18));
+        ui.Primitives.DrawRect(sb, bar, new Color(60, 60, 66));
+
+        var thumbColor = _vScrollDragging ? new Color(130, 130, 140) : new Color(100, 100, 110);
+        ui.Primitives.FillRect(sb, thumb, thumbColor);
+        ui.Primitives.DrawRect(sb, thumb, new Color(60, 60, 66));
+    }
+
+    private bool TryGetHorizontalScrollbarRects(Rectangle canvas, out Rectangle bar, out Rectangle thumb)
+    {
+        var bounds = GetLevelWorldBounds();
+        var worldWidth = bounds.Width;
+        var viewWidth = canvas.Width;
+        var worldHeight = bounds.Height;
+        var viewHeight = canvas.Height;
+
+        var showV = viewHeight > 0 && worldHeight > viewHeight;
+
+        // No overflow => no scrollbar.
+        if (viewWidth <= 0 || worldWidth <= viewWidth)
+        {
+            bar = default;
+            thumb = default;
+            return false;
+        }
+
+        const int padding = 8;
+        const int height = 12;
+        const int marginBottom = 6;
+        const int vWidth = 12;
+        const int gap = 4;
+        const int minThumb = 28;
+
+        var reservedRight = showV ? (vWidth + gap) : 0;
+
+        bar = new Rectangle(
+            x: canvas.X + padding,
+            y: canvas.Bottom - height - marginBottom,
+            width: Math.Max(1, canvas.Width - padding * 2 - reservedRight),
+            height: height);
+
+        var maxScrollX = worldWidth - viewWidth;
+        var t = maxScrollX <= 0 ? 0f : Math.Clamp(_camera.Position.X / maxScrollX, 0f, 1f);
+
+        var thumbW = (int)Math.Clamp(bar.Width * (viewWidth / (float)worldWidth), minThumb, bar.Width);
+        var thumbX = bar.X + (int)MathF.Round((bar.Width - thumbW) * t);
+        thumb = new Rectangle(thumbX, bar.Y, thumbW, bar.Height);
+        return true;
+    }
+
+    private bool TryGetVerticalScrollbarRects(Rectangle canvas, out Rectangle bar, out Rectangle thumb)
+    {
+        var bounds = GetLevelWorldBounds();
+        var worldHeight = bounds.Height;
+        var viewHeight = canvas.Height;
+        var worldWidth = bounds.Width;
+        var viewWidth = canvas.Width;
+
+        var showH = viewWidth > 0 && worldWidth > viewWidth;
+
+        // No overflow => no scrollbar.
+        if (viewHeight <= 0 || worldHeight <= viewHeight)
+        {
+            bar = default;
+            thumb = default;
+            return false;
+        }
+
+        const int padding = 8;
+        const int width = 12;
+        const int marginRight = 6;
+        const int hHeight = 12;
+        const int gap = 4;
+        const int minThumb = 28;
+
+        var reservedBottom = showH ? (hHeight + gap) : 0;
+
+        bar = new Rectangle(
+            x: canvas.Right - width - marginRight,
+            y: canvas.Y + padding,
+            width: width,
+            height: Math.Max(1, canvas.Height - padding * 2 - reservedBottom));
+
+        var maxScrollY = worldHeight - viewHeight;
+        var t = maxScrollY <= 0 ? 0f : Math.Clamp(_camera.Position.Y / maxScrollY, 0f, 1f);
+
+        var thumbH = (int)Math.Clamp(bar.Height * (viewHeight / (float)worldHeight), minThumb, bar.Height);
+        var thumbY = bar.Y + (int)MathF.Round((bar.Height - thumbH) * t);
+        thumb = new Rectangle(bar.X, thumbY, bar.Width, thumbH);
+        return true;
     }
 
     private void DrawLevelBackground(SpriteBatch sb, Rectangle canvas)
@@ -717,6 +840,116 @@ public sealed class EditorApp : IDisposable
 
         if (_level is null)
             return;
+
+        // Allow scrollbar drags to continue even if the mouse leaves the canvas.
+        if (!_hScrollDragging && !_vScrollDragging && !canvas.Contains(_input.MousePosition))
+            return;
+
+        // Vertical scrollbar (right of the view)
+        if (TryGetVerticalScrollbarRects(canvas, out var vBar, out var vThumb))
+        {
+            var mouse = _input.MousePosition;
+            var overBar = vBar.Contains(mouse);
+
+            if (_vScrollDragging)
+            {
+                if (!_input.LeftDown)
+                {
+                    _vScrollDragging = false;
+                }
+                else
+                {
+                    var thumbH = vThumb.Height;
+                    var minY = vBar.Y;
+                    var maxY = vBar.Bottom - thumbH;
+                    var newThumbY = Math.Clamp(mouse.Y - _vScrollGrabOffsetY, minY, maxY);
+
+                    var ratio = (vBar.Height - thumbH) <= 0 ? 0f : (newThumbY - vBar.Y) / (float)(vBar.Height - thumbH);
+                    var maxScrollY = GetLevelWorldBounds().Height - canvas.Height;
+                    _camera.Position = new Vector2(_camera.Position.X, ratio * maxScrollY);
+                    ClampCameraToLevelBounds(canvas);
+                }
+
+                return;
+            }
+
+            if (overBar && _input.LeftPressed)
+            {
+                if (vThumb.Contains(mouse))
+                {
+                    _vScrollDragging = true;
+                    _vScrollGrabOffsetY = mouse.Y - vThumb.Y;
+                }
+                else
+                {
+                    // Click-to-jump: center thumb on click.
+                    var thumbH = vThumb.Height;
+                    var minY = vBar.Y;
+                    var maxY = vBar.Bottom - thumbH;
+                    var newThumbY = Math.Clamp(mouse.Y - thumbH / 2, minY, maxY);
+
+                    var ratio = (vBar.Height - thumbH) <= 0 ? 0f : (newThumbY - vBar.Y) / (float)(vBar.Height - thumbH);
+                    var maxScrollY = GetLevelWorldBounds().Height - canvas.Height;
+                    _camera.Position = new Vector2(_camera.Position.X, ratio * maxScrollY);
+                    ClampCameraToLevelBounds(canvas);
+                }
+
+                return;
+            }
+        }
+
+        // Horizontal scrollbar (bottom of the view)
+        if (TryGetHorizontalScrollbarRects(canvas, out var bar, out var thumb))
+        {
+            var mouse = _input.MousePosition;
+            var overBar = bar.Contains(mouse);
+
+            if (_hScrollDragging)
+            {
+                if (!_input.LeftDown)
+                {
+                    _hScrollDragging = false;
+                }
+                else
+                {
+                    var thumbW = thumb.Width;
+                    var minX = bar.X;
+                    var maxX = bar.Right - thumbW;
+                    var newThumbX = Math.Clamp(mouse.X - _hScrollGrabOffsetX, minX, maxX);
+
+                    var ratio = (bar.Width - thumbW) <= 0 ? 0f : (newThumbX - bar.X) / (float)(bar.Width - thumbW);
+                    var maxScrollX = GetLevelWorldBounds().Width - canvas.Width;
+                    _camera.Position = new Vector2(ratio * maxScrollX, _camera.Position.Y);
+                    ClampCameraToLevelBounds(canvas);
+                }
+
+                return;
+            }
+
+            if (overBar && _input.LeftPressed)
+            {
+                if (thumb.Contains(mouse))
+                {
+                    _hScrollDragging = true;
+                    _hScrollGrabOffsetX = mouse.X - thumb.X;
+                }
+                else
+                {
+                    // Click-to-jump: center thumb on click.
+                    var thumbW = thumb.Width;
+                    var minX = bar.X;
+                    var maxX = bar.Right - thumbW;
+                    var newThumbX = Math.Clamp(mouse.X - thumbW / 2, minX, maxX);
+
+                    var ratio = (bar.Width - thumbW) <= 0 ? 0f : (newThumbX - bar.X) / (float)(bar.Width - thumbW);
+                    var maxScrollX = GetLevelWorldBounds().Width - canvas.Width;
+                    _camera.Position = new Vector2(ratio * maxScrollX, _camera.Position.Y);
+                    ClampCameraToLevelBounds(canvas);
+                }
+
+                return;
+            }
+        }
 
         if (!canvas.Contains(_input.MousePosition))
             return;
