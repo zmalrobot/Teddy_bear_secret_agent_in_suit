@@ -128,13 +128,13 @@ public sealed class IntroMenuState : IGameState
         spriteBatch.Begin(samplerState: SamplerState.PointClamp);
 
         var viewport = _context.GraphicsDevice.Viewport;
-        var title = _context.Localization.T("game.title", "Kill the brainrot");
+        var title = _context.Localization.T("game.title");
         var titleScale = 4;
         var titleSize = _font.MeasureString(title, titleScale);
         var titlePos = new Vector2((viewport.Width - titleSize.X) / 2f, 90f);
         _font.DrawString(spriteBatch, title, titlePos, Color.White, titleScale);
 
-        var hint = _context.Localization.T("hint.upDownEnter", "UP/DOWN + ENTER");
+        var hint = _context.Localization.T("hint.upDownEnter");
         _font.DrawString(spriteBatch, hint, new Vector2(18f, viewport.Height - 40f), Color.LightGray, 2);
 
         var baseY = 260f;
@@ -168,11 +168,11 @@ public sealed class IntroMenuState : IGameState
     {
         return index switch
         {
-            0 => _context.Localization.T("menu.continue", "Continue"),
-            1 => _context.Localization.T("menu.startNew", "Start New Game"),
-            2 => _context.Localization.T("menu.levelSelect", "Level Select"),
-            3 => _context.Localization.T("menu.options", "Options"),
-            4 => _context.Localization.T("menu.exit", "Exit"),
+            0 => _context.Localization.T("menu.continue"),
+            1 => _context.Localization.T("menu.startNew"),
+            2 => _context.Localization.T("menu.levelSelect"),
+            3 => _context.Localization.T("menu.options"),
+            4 => _context.Localization.T("menu.exit"),
             _ => string.Empty
         };
     }

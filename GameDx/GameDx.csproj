@@ -10,7 +10,7 @@
     <AssemblyTitle>Kill the brainrot (DirectX)</AssemblyTitle>
     <Product>Kill the brainrot</Product>
     <RootNamespace>BlipBlopClone</RootNamespace>
-    <Version>0.0.1.1</Version>
+    <Version>0.0.1.2</Version>
     <DefineConstants>$(DefineConstants);RENDERER_DIRECTX</DefineConstants>
   </PropertyGroup>
   <ItemGroup>

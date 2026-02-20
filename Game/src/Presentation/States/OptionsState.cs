@@ -188,7 +188,7 @@ public sealed class OptionsState : IGameState
             if (!string.IsNullOrWhiteSpace(locale))
             {
                 _context.Localization.TrySetLanguage(locale);
-                _context.Window.Title = _context.Localization.T("game.title", _context.Window.Title);
+                _context.Window.Title = _context.Localization.T("game.title");
                 _context.Settings.Locale = locale;
             }
 
@@ -223,12 +223,12 @@ public sealed class OptionsState : IGameState
 
         var viewport = _context.GraphicsDevice.Viewport;
         var title = _isPickingLanguage
-            ? _context.Localization.T("language.title", "Language")
-            : _context.Localization.T("options.title", "Options");
+            ? _context.Localization.T("language.title")
+            : _context.Localization.T("options.title");
         var titleSize = _font.MeasureString(title, 4);
         _font.DrawString(spriteBatch, title, new Vector2((viewport.Width - titleSize.X) / 2f, 90f), Color.White, 4);
 
-        var hint = _context.Localization.T("hint.upDownEnterEscBack", "UP/DOWN + LEFT/RIGHT + ENTER  |  ESC BACK");
+        var hint = _context.Localization.T("hint.upDownEnterEscBack");
         _font.DrawString(spriteBatch, hint, new Vector2(18f, viewport.Height - 40f), Color.LightGray, 2);
 
         if (_isPickingLanguage)
@@ -256,15 +256,15 @@ public sealed class OptionsState : IGameState
     {
         if (_languages.Length == 0)
         {
-            var empty = _context.Localization.T("language.none", "No translations found");
+            var empty = _context.Localization.T("language.none");
             var size = _font!.MeasureString(empty, 3);
             _font.DrawString(spriteBatch, empty, new Vector2((viewport.Width - size.X) / 2f, 260f), Color.Gray, 3);
             return;
         }
 
         var anyCurrent = _languages.Any(l => l.CurrentLanguage);
-        var check = _context.Localization.T("language.check", "[X]");
-        var uncheck = _context.Localization.T("language.uncheck", "[ ]");
+        var check = _context.Localization.T("language.check");
+        var uncheck = _context.Localization.T("language.uncheck");
 
         var baseY = 210f;
         for (var i = 0; i < _languages.Length; i++)
@@ -286,18 +286,18 @@ public sealed class OptionsState : IGameState
 
         return option switch
         {
-            Option.Resolution => $"{_context.Localization.T("options.resolution", "Resolution")}: {settings.Resolution.X}x{settings.Resolution.Y}",
-            Option.WindowMode => $"{_context.Localization.T("options.window", "Window")}: {FormatWindowMode(settings.WindowMode)}",
-            Option.Renderer => $"{_context.Localization.T("options.renderer", "Renderer")}: {FormatRenderer(settings.Renderer)}",
-            Option.VSync => $"{_context.Localization.T("options.vsync", "VSync")}: {(settings.VSync ? _context.Localization.T("options.on", "On") : _context.Localization.T("options.off", "Off"))}",
-            Option.MaxFramerate => $"{_context.Localization.T("options.maxFps", "Max FPS")}: {FormatMaxFramerate(settings.MaxFramerate)}",
-            Option.Gpu => $"{_context.Localization.T("options.gpu", "GPU")}: {GetGpuName(settings.PreferredAdapterIndex)}",
-            Option.Audio => $"{_context.Localization.T("options.audio", "Audio")}: {(settings.AudioEnabled ? _context.Localization.T("options.on", "On") : _context.Localization.T("options.off", "Off"))}",
-            Option.MasterVolume => $"{_context.Localization.T("options.masterVolume", "Master Volume")}: {FormatSlider(settings.MasterVolume)}",
-            Option.MusicVolume => $"{_context.Localization.T("options.musicVolume", "Music Volume")}:  {FormatSlider(settings.MusicVolume)}",
-            Option.Language => $"{_context.Localization.T("options.language", "Language")}: {_context.Localization.LanguageName}",
-            Option.ShowFps => $"{_context.Localization.T("options.showFps", "Show FPS")}: {(settings.ShowFps ? _context.Localization.T("options.on", "On") : _context.Localization.T("options.off", "Off"))}",
-            Option.Back => _context.Localization.T("options.back", "Back"),
+            Option.Resolution => $"{_context.Localization.T("options.resolution")}: {settings.Resolution.X}x{settings.Resolution.Y}",
+            Option.WindowMode => $"{_context.Localization.T("options.window")}: {FormatWindowMode(settings.WindowMode)}",
+            Option.Renderer => $"{_context.Localization.T("options.renderer")}: {FormatRenderer(settings.Renderer)}",
+            Option.VSync => $"{_context.Localization.T("options.vsync")}: {(settings.VSync ? _context.Localization.T("options.on") : _context.Localization.T("options.off"))}",
+            Option.MaxFramerate => $"{_context.Localization.T("options.maxFps")}: {FormatMaxFramerate(settings.MaxFramerate)}",
+            Option.Gpu => $"{_context.Localization.T("options.gpu")}: {GetGpuName(settings.PreferredAdapterIndex)}",
+            Option.Audio => $"{_context.Localization.T("options.audio")}: {(settings.AudioEnabled ? _context.Localization.T("options.on") : _context.Localization.T("options.off"))}",
+            Option.MasterVolume => $"{_context.Localization.T("options.masterVolume")}: {FormatSlider(settings.MasterVolume)}",
+            Option.MusicVolume => $"{_context.Localization.T("options.musicVolume")}:  {FormatSlider(settings.MusicVolume)}",
+            Option.Language => $"{_context.Localization.T("options.language")}: {_context.Localization.LanguageName}",
+            Option.ShowFps => $"{_context.Localization.T("options.showFps")}: {(settings.ShowFps ? _context.Localization.T("options.on") : _context.Localization.T("options.off"))}",
+            Option.Back => _context.Localization.T("options.back"),
             _ => ""
         };
     }
@@ -566,14 +566,14 @@ public sealed class OptionsState : IGameState
         }
     }
 
-    private static string FormatRenderer(RendererBackend backend)
+    private string FormatRenderer(RendererBackend backend)
     {
         return backend switch
         {
-            RendererBackend.Software => "Software - restart",
-            RendererBackend.OpenGL => "OpenGL",
-            RendererBackend.DirectX => "DirectX - restart",
-            _ => "OpenGL"
+            RendererBackend.Software => _context.Localization.T("renderer.software.restart"),
+            RendererBackend.OpenGL => _context.Localization.T("renderer.opengl"),
+            RendererBackend.DirectX => _context.Localization.T("renderer.directx.restart"),
+            _ => _context.Localization.T("renderer.opengl")
         };
     }
 
@@ -581,7 +581,7 @@ public sealed class OptionsState : IGameState
     {
         if (maxFps <= 0)
         {
-            return _context.Localization.T("options.unlimited", "Unlimited");
+            return _context.Localization.T("options.unlimited");
         }
 
         return maxFps.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -675,7 +675,7 @@ public sealed class OptionsState : IGameState
         var adapters = GraphicsAdapter.Adapters;
         if (adapters.Count == 0)
         {
-            return _context.Localization.T("gpu.default", "Default");
+            return _context.Localization.T("gpu.default");
         }
 
         if (index < 0 || index >= adapters.Count)
@@ -734,10 +734,10 @@ public sealed class OptionsState : IGameState
 
     private string FormatWindowMode(WindowMode mode) => mode switch
     {
-        WindowMode.Windowed => _context.Localization.T("windowmode.window", "Window"),
-        WindowMode.Fullscreen => _context.Localization.T("windowmode.fullscreen", "Fullscreen"),
-        WindowMode.FullscreenWindow => _context.Localization.T("windowmode.fullscreenWindow", "Fullscreen Window"),
-        _ => _context.Localization.T("windowmode.window", "Window")
+        WindowMode.Windowed => _context.Localization.T("windowmode.window"),
+        WindowMode.Fullscreen => _context.Localization.T("windowmode.fullscreen"),
+        WindowMode.FullscreenWindow => _context.Localization.T("windowmode.fullscreenWindow"),
+        _ => _context.Localization.T("windowmode.window")
     };
 
     private int GetInitialLanguageIndex(TranslationFile[] languages)

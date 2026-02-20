@@ -128,8 +128,8 @@ public sealed class PauseState : IGameState
 
                         var ok = LevelCatalog.TrySetCurrentLevel(_level);
                         _pendingStatusText = ok
-                            ? _context.Localization.T("pause.saved", "Saved")
-                            : _context.Localization.T("pause.saveFailed", "Save failed");
+                            ? _context.Localization.T("pause.saved")
+                            : _context.Localization.T("pause.saveFailed");
 
                         // Sequence:
                         // 1) GIF for >=2s
@@ -167,12 +167,12 @@ public sealed class PauseState : IGameState
         if (_font != null)
         {
             var viewport = _context.GraphicsDevice.Viewport;
-            var title = _context.Localization.T("pause.title", "Paused");
+            var title = _context.Localization.T("pause.title");
             var titleScale = 4;
             var titleSize = _font.MeasureString(title, titleScale);
             _font.DrawString(spriteBatch, title, new Vector2((viewport.Width - titleSize.X) / 2f, 120f), Color.White, titleScale);
 
-            var hint = _context.Localization.T("hint.upDownEnterEscResume", "UP/DOWN + ENTER  |  ESC RESUME");
+            var hint = _context.Localization.T("hint.upDownEnterEscResume");
             _font.DrawString(spriteBatch, hint, new Vector2(18f, viewport.Height - 40f), Color.LightGray, 2);
 
             if (!string.IsNullOrWhiteSpace(_statusText))
@@ -297,18 +297,18 @@ public sealed class PauseState : IGameState
     {
         return index switch
         {
-            0 => _context.Localization.T("pause.resume", "Resume"),
+            0 => _context.Localization.T("pause.resume"),
             1 => FormatGunLine(),
-            2 => _context.Localization.T("pause.save", "Save"),
-            3 => _context.Localization.T("pause.mainMenu", "Main Menu"),
-            4 => _context.Localization.T("pause.quit", "Quit"),
+            2 => _context.Localization.T("pause.save"),
+            3 => _context.Localization.T("pause.mainMenu"),
+            4 => _context.Localization.T("pause.quit"),
             _ => string.Empty
         };
     }
 
     private string FormatGunLine()
     {
-        var label = _context.Localization.T("pause.gun", "Gun");
+        var label = _context.Localization.T("pause.gun");
         var selectedPath = _context.Settings.PlayerGun;
         if (string.IsNullOrWhiteSpace(selectedPath))
         {
@@ -329,7 +329,7 @@ public sealed class PauseState : IGameState
     {
         if (_guns.Length == 0)
         {
-            _statusText = _context.Localization.T("pause.noGuns", "No guns found");
+            _statusText = _context.Localization.T("pause.noGuns");
             return;
         }
 

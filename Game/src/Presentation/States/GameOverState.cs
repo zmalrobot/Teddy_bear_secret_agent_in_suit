@@ -107,8 +107,8 @@ public sealed class GameOverState : IGameState
 
         if (_font != null)
         {
-            var title = _context.Localization.T("gameover.title", "Game Over");
-            var button = _context.Localization.T("gameover.returnMain", "Return to main menu");
+            var title = _context.Localization.T("gameover.title");
+            var button = _context.Localization.T("gameover.returnMain");
 
             var titleScale = 5;
             var buttonScale = 3;

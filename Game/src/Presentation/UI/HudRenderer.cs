@@ -34,10 +34,10 @@ public sealed class HudRenderer
         _font.DrawString(spriteBatch, pauseHint, new Vector2(padding, topY), Color.LightGray, scale);
 
         // Top-center: player life + available lives.
-        var hpFormat = _loc.T("hud.hp", "HP: {0}/{1}");
+        var hpFormat = _loc.T("hud.hp");
         var hpText = SafeFormat(hpFormat, player.Health, player.MaxHitPoints);
 
-        var livesFormat = _loc.T("hud.lives", "Lives: {0}");
+        var livesFormat = _loc.T("hud.lives");
         var livesText = SafeFormat(livesFormat, lives);
 
         var centerText = $"{hpText}  {livesText}";
@@ -54,7 +54,7 @@ public sealed class HudRenderer
             scale);
 
         // Bottom-left: level progression percentage.
-        var progressFormat = _loc.T("hud.progress", "Progress: {0}%");
+        var progressFormat = _loc.T("hud.progress");
         var progressText = SafeFormat(progressFormat, progressPercent);
         var progressSize = _font.MeasureString(progressText, scale);
         _font.DrawString(

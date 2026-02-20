@@ -115,7 +115,7 @@ public sealed class LoadingState : IGameState
             _background.Draw(spriteBatch, _context.Camera.Position);
         }
 
-        var title = _context.Localization.T("game.title", "Kill the brainrot");
+        var title = _context.Localization.T("game.title");
         if (_font != null)
         {
             var scale = 4;

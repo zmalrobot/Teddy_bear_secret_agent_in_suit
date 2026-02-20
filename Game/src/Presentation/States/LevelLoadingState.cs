@@ -98,7 +98,7 @@ public sealed class LevelLoadingState : IGameState
             var levelName = _level?.LevelName;
             if (string.IsNullOrWhiteSpace(levelName))
             {
-                levelName = _context.Localization.T("level.loading", "Loading");
+                levelName = _context.Localization.T("level.loading");
             }
 
             var scale = 4;

@@ -78,12 +78,13 @@ public class Game1 : Game
         _animationSystem = new AnimationSystem();
         _soundManager = new SoundManager();
         _localization = new LocalizationService();
+        _localization.LoadStartup();
     }
 
     protected override void Initialize()
     {
         base.Initialize();
-        Window.Title = "Kill the brainrot";
+        Window.Title = _localization.T("game.title");
         _camera = new Camera2D(GraphicsDevice.Viewport);
     }
 
@@ -101,7 +102,7 @@ public class Game1 : Game
             _localization.TrySetLanguage(_settings.Locale);
         }
 
-        Window.Title = _localization.T("game.title", "Kill the brainrot");
+        Window.Title = _localization.T("game.title");
 
         // Ensure player progress is loaded/created before any state relies on it.
         _ = LevelCatalog.LoadAllLevels();
@@ -188,12 +189,7 @@ public class Game1 : Game
 
             _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
             _rendererRuntimeLabel ??= DetectRendererRuntimeLabel();
-            var text = _context?.Localization.F("hud.fps", _fps) ?? $"FPS: {_fps}";
-            if (!string.IsNullOrWhiteSpace(_rendererRuntimeLabel))
-            {
-                // PixelFont doesn't include '(' / ')', so keep to basic ASCII.
-                text += $" - {_rendererRuntimeLabel}";
-            }
+            var text = _context.Localization.F("hud.fpsRuntime", _fps, _rendererRuntimeLabel);
             var viewport = GraphicsDevice.Viewport;
             var margin = 18f;
             var pos = new Vector2(margin, margin);
@@ -206,7 +202,13 @@ public class Game1 : Game
 
     private string DetectRendererRuntimeLabel()
     {
+        if (_context == null)
+        {
+            return string.Empty;
+        }
+
         var backend = Program.GetCurrentRendererBackend();
+        var loc = _context.Localization;
 
         // Best-effort software detection based on adapter description.
         // (MonoGame doesn't expose a stable "backend" API across platforms, so we keep this simple.)
@@ -227,16 +229,16 @@ public class Game1 : Game
                 adapterDescription.Contains("llvmpipe", System.StringComparison.OrdinalIgnoreCase) ||
                 adapterDescription.Contains("SwiftShader", System.StringComparison.OrdinalIgnoreCase))
             {
-                return "Software";
+                return loc.T("renderer.software");
             }
         }
 
         return backend switch
         {
-            RendererBackend.DirectX => "DirectX",
-            RendererBackend.OpenGL => "OpenGL",
-            RendererBackend.Software => "Software",
-            _ => "OpenGL"
+            RendererBackend.DirectX => loc.T("renderer.directx"),
+            RendererBackend.OpenGL => loc.T("renderer.opengl"),
+            RendererBackend.Software => loc.T("renderer.software"),
+            _ => loc.T("renderer.opengl")
         };
     }
 

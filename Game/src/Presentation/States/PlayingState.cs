@@ -334,10 +334,10 @@ public sealed class PlayingState : IGameState
             var levelName = _level?.LevelName;
             if (string.IsNullOrWhiteSpace(levelName))
             {
-                levelName = _context.Localization.T("level.unknown", "Level");
+                levelName = _context.Localization.T("level.unknown");
             }
 
-            var pauseHint = _context.Localization.T("hud.pauseHint", "PAUSE: ESC");
+            var pauseHint = _context.Localization.T("hud.pauseHint");
 
             var progressPercent = 0;
             if (_enemiesRequired > 0)

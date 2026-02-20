@@ -51,6 +51,29 @@
     "language.title": "भाषा",
     "language.none": "कोई अनुवाद नहीं मिला",
     "language.check": "[X]",
-    "language.uncheck": "[ ]"
+    "language.uncheck": "[ ]",
+
+    "options.renderer": "Renderer",
+    "options.vsync": "VSync",
+    "options.maxFps": "Max FPS",
+    "options.unlimited": "Unlimited",
+
+    "hud.progress": "Progress: {0}%",
+    "hud.pauseHint": "PAUSE: ESC",
+    "hud.fpsRuntime": "FPS: {0} - {1}",
+
+    "level.loading": "Loading",
+    "level.unknown": "Level",
+
+    "pause.gun": "Gun",
+    "pause.noGuns": "No guns found",
+
+    "gameover.returnMain": "Return to main menu",
+
+    "renderer.software": "Software",
+    "renderer.opengl": "OpenGL",
+    "renderer.directx": "DirectX",
+    "renderer.software.restart": "Software",
+    "renderer.directx.restart": "DirectX"
   }
 }
