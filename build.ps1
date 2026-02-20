@@ -128,6 +128,8 @@ function Prune-Builds {
 
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $gameCsproj = Join-Path $repoRoot 'Game\Game.csproj'
+$gameDxCsproj = Join-Path $repoRoot 'GameDx\GameDx.csproj'
+$launcherCsproj = Join-Path $repoRoot 'Launcher\Launcher.csproj'
 $editorCsproj = Join-Path $repoRoot 'LevelEditor\LevelEditor.csproj'
 
 $oldEditorVersion = Get-ProjectVersion -CsprojPath $editorCsproj
@@ -159,6 +161,12 @@ $buildGame = $newGameVersion -gt $oldGameVersion
 # Set versions (persist to csproj)
 Set-ProjectVersion -CsprojPath $editorCsproj -Version $newEditorVersion
 Set-ProjectVersion -CsprojPath $gameCsproj -Version $newGameVersion
+if (Test-Path -LiteralPath $gameDxCsproj) {
+    Set-ProjectVersion -CsprojPath $gameDxCsproj -Version $newGameVersion
+}
+if (Test-Path -LiteralPath $launcherCsproj) {
+    Set-ProjectVersion -CsprojPath $launcherCsproj -Version $newGameVersion
+}
 
 $buildRoot = Join-Path $repoRoot 'Build'
 $editorOut = Join-Path $buildRoot (Join-Path 'Editor' $newEditorVersion.ToString())
@@ -171,7 +179,16 @@ if ($buildEditor) {
 }
 
 if ($buildGame) {
-    Publish-Project -CsprojPath $gameCsproj -OutputDir $gameOut -Version $newGameVersion
+    # Publish a launcher plus separate renderer builds to avoid DLL conflicts between DesktopGL and WindowsDX.
+    Publish-Project -CsprojPath $launcherCsproj -OutputDir $gameOut -Version $newGameVersion
+
+    $openGlOut = Join-Path $gameOut 'OpenGL'
+    Publish-Project -CsprojPath $gameCsproj -OutputDir $openGlOut -Version $newGameVersion
+
+    if (Test-Path -LiteralPath $gameDxCsproj) {
+        $dxOut = Join-Path $gameOut 'DirectX'
+        Publish-Project -CsprojPath $gameDxCsproj -OutputDir $dxOut -Version $newGameVersion
+    }
 } else {
     Write-Host "Game version unchanged; skipping game build." -ForegroundColor Yellow
 }

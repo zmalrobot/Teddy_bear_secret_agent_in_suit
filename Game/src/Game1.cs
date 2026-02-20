@@ -33,6 +33,7 @@ public class Game1 : Game
     private double _fpsAccum;
     private int _fpsFrames;
     private int _fps;
+    private int _appliedMaxFramerate;
 
     public Game1()
     {
@@ -40,6 +41,9 @@ public class Game1 : Game
 
         // Load persisted settings as early as possible (affects adapter selection and startup defaults).
         _ = PlayerProgressCatalog.TryLoadSettingsInto(_settings);
+
+        _appliedMaxFramerate = int.MinValue;
+        ApplyMaxFramerateIfNeeded();
 
         _graphics = new GraphicsDeviceManager(this)
         {
@@ -106,6 +110,7 @@ public class Game1 : Game
         _graphics.PreferredBackBufferHeight = _settings.Resolution.Y;
         _graphics.IsFullScreen = _settings.WindowMode == WindowMode.Fullscreen;
         Window.IsBorderless = _settings.WindowMode == WindowMode.FullscreenWindow;
+        _graphics.SynchronizeWithVerticalRetrace = _settings.VSync;
         _graphics.ApplyChanges();
 
         _soundManager.SetVolumes(_settings.MasterVolume, _settings.MusicVolume);
@@ -118,6 +123,14 @@ public class Game1 : Game
     {
         _inputService.Update();
 
+        ApplyMaxFramerateIfNeeded();
+
+        if (_graphics.SynchronizeWithVerticalRetrace != _settings.VSync)
+        {
+            _graphics.SynchronizeWithVerticalRetrace = _settings.VSync;
+            _graphics.ApplyChanges();
+        }
+
         if (_inputService.IsPausePressed())
         {
             if (_stateManager.Peek() is PlayingState playing)
@@ -128,6 +141,29 @@ public class Game1 : Game
 
         _stateManager.Update(gameTime);
         base.Update(gameTime);
+    }
+
+    private void ApplyMaxFramerateIfNeeded()
+    {
+        var desired = _settings.MaxFramerate;
+        if (desired == _appliedMaxFramerate)
+        {
+            return;
+        }
+
+        _appliedMaxFramerate = desired;
+
+        if (desired <= 0)
+        {
+            // Uncapped (subject to vsync/driver). Keep default TargetElapsedTime in case other systems assume a value.
+            IsFixedTimeStep = false;
+            TargetElapsedTime = System.TimeSpan.FromSeconds(1.0 / 60.0);
+            return;
+        }
+
+        // Cap via fixed timestep.
+        IsFixedTimeStep = true;
+        TargetElapsedTime = System.TimeSpan.FromSeconds(1.0 / desired);
     }
 
     protected override void Draw(GameTime gameTime)

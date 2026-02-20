@@ -10,6 +10,7 @@
     <Product>Kill the brainrot</Product>
     <RootNamespace>BlipBlopClone</RootNamespace>
     <Version>0.0.1.0</Version>
+    <DefineConstants>$(DefineConstants);RENDERER_OPENGL</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="FontStashSharp.MonoGame" Version="1.5.4" />

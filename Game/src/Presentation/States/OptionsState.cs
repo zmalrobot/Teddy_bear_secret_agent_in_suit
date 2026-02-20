@@ -35,6 +35,9 @@ public sealed class OptionsState : IGameState
         Player,
         Resolution,
         WindowMode,
+        Renderer,
+        VSync,
+        MaxFramerate,
         Gpu,
         Audio,
         MasterVolume,
@@ -49,6 +52,9 @@ public sealed class OptionsState : IGameState
         Option.Player,
         Option.Resolution,
         Option.WindowMode,
+        Option.Renderer,
+        Option.VSync,
+        Option.MaxFramerate,
         Option.Gpu,
         Option.Audio,
         Option.MasterVolume,
@@ -77,7 +83,9 @@ public sealed class OptionsState : IGameState
 
         _background?.Dispose();
         _background = null;
-        if (RandomBackgroundAssembler.TryBuild(_context.GraphicsDevice, out var bg))
+
+        // Settings screen background.
+        if (RandomBackgroundAssembler.TryBuildFromBackgroundPath(_context.GraphicsDevice, "Backgrounds/Main/Settings", out var bg))
         {
             _background = bg;
             // Keep settings/sound init below.
@@ -229,14 +237,15 @@ public sealed class OptionsState : IGameState
         }
         else
         {
-            var baseY = 210f;
+            var baseY = 190f;
+            var spacingY = 42f;
             for (var i = 0; i < Options.Length; i++)
             {
                 var option = Options[i];
                 var line = GetLine(option);
                 var color = i == _selectedIndex ? Color.Yellow : Color.White;
                 var size = _font.MeasureString(line, 3);
-                _font.DrawString(spriteBatch, line, new Vector2((viewport.Width - size.X) / 2f, baseY + i * 48f), color, 3);
+                _font.DrawString(spriteBatch, line, new Vector2((viewport.Width - size.X) / 2f, baseY + i * spacingY), color, 3);
             }
         }
 
@@ -280,6 +289,9 @@ public sealed class OptionsState : IGameState
             Option.Player => $"{_context.Localization.T("options.player", "Player")}: {FormatPlayerCharacter(settings.PlayerCharacter)}",
             Option.Resolution => $"{_context.Localization.T("options.resolution", "Resolution")}: {settings.Resolution.X}x{settings.Resolution.Y}",
             Option.WindowMode => $"{_context.Localization.T("options.window", "Window")}: {FormatWindowMode(settings.WindowMode)}",
+            Option.Renderer => $"{_context.Localization.T("options.renderer", "Renderer")}: {FormatRenderer(settings.Renderer)}",
+            Option.VSync => $"{_context.Localization.T("options.vsync", "VSync")}: {(settings.VSync ? _context.Localization.T("options.on", "On") : _context.Localization.T("options.off", "Off"))}",
+            Option.MaxFramerate => $"{_context.Localization.T("options.maxFps", "Max FPS")}: {FormatMaxFramerate(settings.MaxFramerate)}",
             Option.Gpu => $"{_context.Localization.T("options.gpu", "GPU")}: {GetGpuName(settings.PreferredAdapterIndex)}",
             Option.Audio => $"{_context.Localization.T("options.audio", "Audio")}: {(settings.AudioEnabled ? _context.Localization.T("options.on", "On") : _context.Localization.T("options.off", "Off"))}",
             Option.MasterVolume => $"{_context.Localization.T("options.masterVolume", "Master Volume")}: {FormatSlider(settings.MasterVolume)}",
@@ -309,6 +321,19 @@ public sealed class OptionsState : IGameState
             case Option.WindowMode:
                 settings.WindowMode = (WindowMode)(((int)settings.WindowMode + 1) % 3);
                 ApplyVideoSettings();
+                break;
+
+            case Option.Renderer:
+                settings.Renderer = NextRenderer(settings.Renderer, +1);
+                // Applied on next start (if the corresponding build exists).
+                break;
+
+            case Option.VSync:
+                settings.VSync = !settings.VSync;
+                break;
+
+            case Option.MaxFramerate:
+                settings.MaxFramerate = NextMaxFramerate(settings.MaxFramerate, +1);
                 break;
 
             case Option.Gpu:
@@ -355,6 +380,19 @@ public sealed class OptionsState : IGameState
             case Option.Player:
                 settings.PlayerCharacter = NextPlayerCharacter(settings.PlayerCharacter, direction);
                 break;
+
+            case Option.Renderer:
+                settings.Renderer = NextRenderer(settings.Renderer, direction);
+                break;
+
+            case Option.VSync:
+                settings.VSync = !settings.VSync;
+                break;
+
+            case Option.MaxFramerate:
+                settings.MaxFramerate = NextMaxFramerate(settings.MaxFramerate, direction);
+                break;
+
             case Option.MasterVolume:
                 settings.MasterVolume = Clamp01(settings.MasterVolume + direction * step);
                 _context.SoundManager.SetVolumes(settings.MasterVolume, settings.MusicVolume);
@@ -364,6 +402,62 @@ public sealed class OptionsState : IGameState
                 _context.SoundManager.SetVolumes(settings.MasterVolume, settings.MusicVolume);
                 break;
         }
+    }
+
+    private static RendererBackend NextRenderer(RendererBackend current, int direction)
+    {
+        direction = direction >= 0 ? 1 : -1;
+        var value = ((int)current + direction) % 3;
+        if (value < 0)
+        {
+            value += 3;
+        }
+
+        return (RendererBackend)value;
+    }
+
+    private static int NextMaxFramerate(int current, int direction)
+    {
+        var options = new[] { 0, 30, 60, 120, 144, 240 };
+        var index = 0;
+        for (var i = 0; i < options.Length; i++)
+        {
+            if (options[i] == current)
+            {
+                index = i;
+                break;
+            }
+        }
+
+        direction = direction >= 0 ? 1 : -1;
+        index = (index + direction) % options.Length;
+        if (index < 0)
+        {
+            index += options.Length;
+        }
+
+        return options[index];
+    }
+
+    private static string FormatRenderer(RendererBackend backend)
+    {
+        return backend switch
+        {
+            RendererBackend.Software => "Software - restart",
+            RendererBackend.OpenGL => "OpenGL",
+            RendererBackend.DirectX => "DirectX - restart",
+            _ => "OpenGL"
+        };
+    }
+
+    private string FormatMaxFramerate(int maxFps)
+    {
+        if (maxFps <= 0)
+        {
+            return _context.Localization.T("options.unlimited", "Unlimited");
+        }
+
+        return maxFps.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static PlayerCharacter NextPlayerCharacter(PlayerCharacter current, int direction)

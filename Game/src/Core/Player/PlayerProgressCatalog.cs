@@ -256,6 +256,21 @@ public static class PlayerProgressCatalog
 
     private static void NormalizeSettings(GameSettings settings)
     {
+        if (!Enum.IsDefined(typeof(RendererBackend), settings.Renderer))
+        {
+            settings.Renderer = RendererBackend.OpenGL;
+        }
+
+        // 0 = uncapped, otherwise clamp to a sane range.
+        if (settings.MaxFramerate < 0)
+        {
+            settings.MaxFramerate = 0;
+        }
+        else if (settings.MaxFramerate > 1000)
+        {
+            settings.MaxFramerate = 1000;
+        }
+
         settings.MasterVolume = Clamp01(settings.MasterVolume);
         settings.MusicVolume = Clamp01(settings.MusicVolume);
         if (settings.PreferredAdapterIndex < 0)
@@ -286,6 +301,9 @@ public static class PlayerProgressCatalog
 
     private static void CopySettings(GameSettings source, GameSettings dest)
     {
+        dest.Renderer = source.Renderer;
+        dest.VSync = source.VSync;
+        dest.MaxFramerate = source.MaxFramerate;
         dest.PlayerCharacter = source.PlayerCharacter;
         dest.PlayerGun = source.PlayerGun;
         dest.Locale = source.Locale;

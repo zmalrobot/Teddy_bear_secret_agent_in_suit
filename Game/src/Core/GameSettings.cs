@@ -16,8 +16,24 @@ public enum PlayerCharacter
     Cyborg = 2
 }
 
+public enum RendererBackend
+{
+    Software = 0,
+    OpenGL = 1,
+    DirectX = 2
+}
+
 public sealed class GameSettings
 {
+    public RendererBackend Renderer { get; set; } = RendererBackend.OpenGL;
+
+    public bool VSync { get; set; } = true;
+
+    /// <summary>
+    /// 0 means "uncapped" (subject to vsync/driver). Otherwise caps to the given FPS.
+    /// </summary>
+    public int MaxFramerate { get; set; } = 60;
+
     public PlayerCharacter PlayerCharacter { get; set; } = PlayerCharacter.Biker;
 
     /// <summary>
