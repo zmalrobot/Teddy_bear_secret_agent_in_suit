@@ -351,6 +351,39 @@ public sealed class EditorApp : IDisposable
             y += 26;
         }
 
+        // Separator line (Inspector -> Preview)
+        ui.Primitives.FillRect(sb, new Rectangle(rect.X + pad, (int)y, rect.Width - pad * 2, 1), new Color(60, 60, 66));
+        y += 12;
+
+        // Preview (selected tile/object from the left panel)
+        Widgets.Label(sb, ui, new Vector2(x, y), "Preview");
+        y += 22;
+
+        var previewRect = new Rectangle((int)x, (int)y, rect.Width - pad * 2, 120);
+        ui.Primitives.FillRect(sb, previewRect, new Color(34, 34, 38));
+        ui.Primitives.DrawRect(sb, previewRect, new Color(90, 90, 98));
+
+        if (_textures is not null && _activeBrush is not null)
+        {
+            var tex = _textures.GetOrLoad(_activeBrush.AbsoluteFilePath);
+            var inner = new Rectangle(previewRect.X + 6, previewRect.Y + 6, previewRect.Width - 12, previewRect.Height - 12);
+
+            var scale = MathF.Min(inner.Width / (float)tex.Width, inner.Height / (float)tex.Height);
+            scale = MathF.Max(0.01f, scale);
+
+            var dw = (int)MathF.Round(tex.Width * scale);
+            var dh = (int)MathF.Round(tex.Height * scale);
+            var dx = inner.X + (inner.Width - dw) / 2;
+            var dy = inner.Y + (inner.Height - dh) / 2;
+            sb.Draw(tex, new Rectangle(dx, dy, dw, dh), Color.White);
+        }
+        else
+        {
+            Widgets.Label(sb, ui, new Vector2(previewRect.X + 8, previewRect.Y + 8), "(none)", new Color(150, 150, 150));
+        }
+
+        y += previewRect.Height + 12;
+
         // Separator line
         ui.Primitives.FillRect(sb, new Rectangle(rect.X + pad, (int)y, rect.Width - pad * 2, 1), new Color(60, 60, 66));
         y += 12;
