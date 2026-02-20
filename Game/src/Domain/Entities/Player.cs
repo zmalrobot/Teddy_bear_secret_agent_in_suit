@@ -21,7 +21,7 @@ public sealed class Player : Entity
     private const float RecoilImpulse = 90f;
     private const float DefaultGroundLevel = 680f;
     private const int MaxHealth = 5;
-    private const float RenderScale = 5f;
+    private const float RenderScale = 4f;
 
     private readonly IInputService _input;
     private readonly IBulletFactory _bulletFactory;
@@ -46,11 +46,12 @@ public sealed class Player : Entity
         Dead
     }
 
-    private const int SheetFrameSize = 32;
     private const int SheetColumns = 6;
 
     private readonly bool _hasSheetClips;
     private readonly int _sheetRows;
+    private readonly int _frameWidth;
+    private readonly int _frameHeight;
 
     private const string ClipIdle = "idle";
     private const string ClipWalk = "walk";
@@ -66,10 +67,12 @@ public sealed class Player : Entity
         _bulletFactory = bulletFactory;
         Animator = new SpriteAnimator();
 
-        if (TryGetPlayerSheetLayout(texture, out var rows))
+        if (TryGetPlayerSheetLayout(texture, out var rows, out var frameWidth, out var frameHeight))
         {
             _hasSheetClips = true;
             _sheetRows = rows;
+            _frameWidth = frameWidth;
+            _frameHeight = frameHeight;
             AddPlayerSheetClips(rows);
             Animator.Play(ClipIdle);
         }
@@ -77,6 +80,8 @@ public sealed class Player : Entity
         {
             _hasSheetClips = false;
             _sheetRows = 0;
+            _frameWidth = 32;
+            _frameHeight = 32;
         }
 
         _state = PlayerState.Idle;
@@ -89,6 +94,22 @@ public sealed class Player : Entity
     public int MaxHitPoints => MaxHealth;
 
     public float GroundLevel { get; set; } = DefaultGroundLevel;
+
+    /// <summary>
+    /// When true, the player clamps to <see cref="GroundLevel"/> as a simple fallback.
+    /// For authored levels with static colliders, set this to false and let collision resolution handle ground.
+    /// </summary>
+    public bool UseGroundPlane { get; set; } = true;
+
+    /// <summary>
+    /// Optional world bounds in runtime coordinates; used to clamp the player within the authored level.
+    /// </summary>
+    public Rectangle? WorldBounds { get; set; }
+
+    public void SetGrounded(bool grounded)
+    {
+        _isGrounded = grounded;
+    }
 
     public void SetGunFireIntervalSeconds(float secondsBetweenShots)
     {
@@ -201,8 +222,8 @@ public sealed class Player : Entity
 
         // Determine current frame size (usually 32x32) so we can mirror the anchor when facing left.
         var frame = Animator?.CurrentFrame ?? Rectangle.Empty;
-        var frameWidth = frame != Rectangle.Empty ? frame.Width : SheetFrameSize;
-        var frameHeight = frame != Rectangle.Empty ? frame.Height : SheetFrameSize;
+        var frameWidth = frame != Rectangle.Empty ? frame.Width : _frameWidth;
+        var frameHeight = frame != Rectangle.Empty ? frame.Height : _frameHeight;
 
         // Position is treated as the player's top-left for drawing.
         var renderTopLeft = Position;
@@ -247,7 +268,16 @@ public sealed class Player : Entity
         }
 
         base.Update(gameTime);
-        ClampToGround();
+
+        if (WorldBounds.HasValue)
+        {
+            ClampToWorldBounds(WorldBounds.Value);
+        }
+
+        if (UseGroundPlane)
+        {
+            ClampToGroundPlane();
+        }
 
         UpdateState(dt);
         UpdateAnimation();
@@ -318,7 +348,7 @@ public sealed class Player : Entity
         Velocity = new Vector2(Velocity.X, Velocity.Y + Gravity * dt);
     }
 
-    private void ClampToGround()
+    private void ClampToGroundPlane()
     {
         var box = BoundingBox;
         var bottomY = Position.Y + box.Height;
@@ -328,9 +358,28 @@ public sealed class Player : Entity
             Velocity = new Vector2(Velocity.X, 0f);
             _isGrounded = true;
         }
-        else
+        // If we are not clamped to a plane, grounding is determined by collision resolution.
+    }
+
+    private void ClampToWorldBounds(Rectangle bounds)
+    {
+        var box = BoundingBox;
+        var maxX = Math.Max(bounds.Left, bounds.Right - box.Width);
+        var maxY = Math.Max(bounds.Top, bounds.Bottom - box.Height);
+
+        var clampedX = Math.Clamp(Position.X, bounds.Left, maxX);
+        var clampedY = Math.Clamp(Position.Y, bounds.Top, maxY);
+
+        if (Math.Abs(clampedX - Position.X) > 0.001f)
         {
-            _isGrounded = false;
+            Position = new Vector2(clampedX, Position.Y);
+            Velocity = new Vector2(0f, Velocity.Y);
+        }
+
+        if (Math.Abs(clampedY - Position.Y) > 0.001f)
+        {
+            Position = new Vector2(Position.X, clampedY);
+            Velocity = new Vector2(Velocity.X, 0f);
         }
     }
 
@@ -375,8 +424,8 @@ public sealed class Player : Entity
     {
         // Match DrawGunOverlay() positioning so bullets appear to exit from the gun sprite.
         var frame = Animator?.CurrentFrame ?? Rectangle.Empty;
-        var frameWidth = frame != Rectangle.Empty ? frame.Width : SheetFrameSize;
-        var frameHeight = frame != Rectangle.Empty ? frame.Height : SheetFrameSize;
+        var frameWidth = frame != Rectangle.Empty ? frame.Width : _frameWidth;
+        var frameHeight = frame != Rectangle.Empty ? frame.Height : _frameHeight;
 
         var anchorX = IsFacingRight
             ? GunAnchorX
@@ -530,28 +579,76 @@ public sealed class Player : Entity
         }
     }
 
-    private static bool TryGetPlayerSheetLayout(Texture2D texture, out int rows)
+    private static bool TryGetPlayerSheetLayout(Texture2D texture, out int rows, out int frameWidth, out int frameHeight)
     {
         rows = 0;
+        frameWidth = 0;
+        frameHeight = 0;
 
         if (texture == null)
         {
             return false;
         }
 
-        // Require aligned frame grid.
-        if (texture.Width % SheetFrameSize != 0 || texture.Height % SheetFrameSize != 0)
+        // We require exactly the expected columns.
+        if (texture.Width <= 0 || texture.Height <= 0 || (texture.Width % SheetColumns) != 0)
         {
+            rows = 0;
             return false;
         }
 
-        var cols = texture.Width / SheetFrameSize;
-        rows = texture.Height / SheetFrameSize;
-
-        // At least the columns we expect and at least 4 rows (idle/locomotion/shoot/death).
-        if (cols < SheetColumns || rows < 4)
+        frameWidth = texture.Width / SheetColumns;
+        if (frameWidth <= 0)
         {
             rows = 0;
+            frameWidth = 0;
+            return false;
+        }
+
+        // Support:
+        // - Legacy sheets: square frames (e.g. 32x32) => typically 4-5 logical rows
+        // - New sheets: 2:1 aspect frames (e.g. 32x64) => typically 4-5 logical rows
+        // Prefer whichever interpretation yields a sane logical row count.
+        var squareOk = (texture.Height % frameWidth) == 0;
+        var tallOk = (texture.Height % (frameWidth * 2)) == 0;
+
+        var rowsSquare = squareOk ? (texture.Height / frameWidth) : 0;
+        var rowsTall = tallOk ? (texture.Height / (frameWidth * 2)) : 0;
+
+        if (rowsTall is >= 4 and <= 6)
+        {
+            frameHeight = frameWidth * 2;
+            rows = rowsTall;
+        }
+        else if (rowsSquare is >= 4 and <= 6)
+        {
+            frameHeight = frameWidth;
+            rows = rowsSquare;
+        }
+        else if (tallOk)
+        {
+            frameHeight = frameWidth * 2;
+            rows = rowsTall;
+        }
+        else if (squareOk)
+        {
+            frameHeight = frameWidth;
+            rows = rowsSquare;
+        }
+        else
+        {
+            rows = 0;
+            frameWidth = 0;
+            frameHeight = 0;
+            return false;
+        }
+
+        // At least 4 rows (idle/locomotion/shoot/death).
+        if (rows < 4)
+        {
+            rows = 0;
+            frameWidth = 0;
+            frameHeight = 0;
             return false;
         }
 
@@ -560,7 +657,7 @@ public sealed class Player : Entity
 
     private void AddPlayerSheetClips(int rows)
     {
-        // Supported layouts (each frame is 32x32):
+        // Supported layouts:
         // - v5: 6x5 => Idle, Walk/Run, Jump, Shoot, Death
         // - v4: 6x4 => Idle, Run, Shoot, Death (Jump will reuse locomotion frames)
         var hasJumpRow = rows >= 5;
@@ -575,31 +672,31 @@ public sealed class Player : Entity
         var idleFrames = new List<Rectangle>(4);
         for (var i = 0; i < 4; i++)
         {
-            idleFrames.Add(new Rectangle(i * SheetFrameSize, idleRow * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+            idleFrames.Add(new Rectangle(i * _frameWidth, idleRow * _frameHeight, _frameWidth, _frameHeight));
         }
 
         var locomotionFrames = new List<Rectangle>(6);
         for (var i = 0; i < 6; i++)
         {
-            locomotionFrames.Add(new Rectangle(i * SheetFrameSize, locomotionRow * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+            locomotionFrames.Add(new Rectangle(i * _frameWidth, locomotionRow * _frameHeight, _frameWidth, _frameHeight));
         }
 
         var jumpFrames = new List<Rectangle>(6);
         for (var i = 0; i < 6; i++)
         {
-            jumpFrames.Add(new Rectangle(i * SheetFrameSize, jumpRow * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+            jumpFrames.Add(new Rectangle(i * _frameWidth, jumpRow * _frameHeight, _frameWidth, _frameHeight));
         }
 
         var shootFrames = new List<Rectangle>(4);
         for (var i = 0; i < 4; i++)
         {
-            shootFrames.Add(new Rectangle(i * SheetFrameSize, shootRow * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+            shootFrames.Add(new Rectangle(i * _frameWidth, shootRow * _frameHeight, _frameWidth, _frameHeight));
         }
 
         var deathFrames = new List<Rectangle>(6);
         for (var i = 0; i < 6; i++)
         {
-            deathFrames.Add(new Rectangle(i * SheetFrameSize, deathRow * SheetFrameSize, SheetFrameSize, SheetFrameSize));
+            deathFrames.Add(new Rectangle(i * _frameWidth, deathRow * _frameHeight, _frameWidth, _frameHeight));
         }
 
         Animator!.AddClip(new AnimationClip(ClipIdle, idleFrames, framesPerSecond: 8f, isLooping: true));

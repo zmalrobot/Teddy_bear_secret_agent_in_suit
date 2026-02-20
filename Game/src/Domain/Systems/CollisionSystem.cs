@@ -91,6 +91,14 @@ public sealed class CollisionSystem
         if (staticColliders != null && staticColliders.Count > 0)
         {
             ResolveStatic(player, staticColliders);
+
+            // Grounded check: if there's a solid directly under the player after resolution.
+            // (We do this here so Player.Update() can stay simple and authored levels can use tile colliders.)
+            var playerBoxAfter = player.BoundingBox;
+            var probe = new Rectangle(playerBoxAfter.X, playerBoxAfter.Y + 1, playerBoxAfter.Width, playerBoxAfter.Height);
+            var grounded = IntersectsAny(probe, staticColliders);
+            player.SetGrounded(grounded);
+
             foreach (var enemy in enemies)
             {
                 if (!enemy.IsActive || enemy.IsDying)

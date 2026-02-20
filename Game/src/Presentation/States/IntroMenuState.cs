@@ -37,7 +37,8 @@ public sealed class IntroMenuState : IGameState
         _background?.Dispose();
         _background = null;
 
-        if (RandomBackgroundAssembler.TryBuild(_context.GraphicsDevice, out var bg))
+        // Main menu background.
+        if (RandomBackgroundAssembler.TryBuildFromBackgroundPath(_context.GraphicsDevice, "Backgrounds/Main/Menu", out var bg))
         {
             _background = bg;
             return;

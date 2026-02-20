@@ -12,9 +12,10 @@ namespace BlipBlopClone.Content;
 
 public static class PlayerSpriteSheetBuilder
 {
-    private const int FrameSize = 32;
+    private const int FrameWidth = 32;
+    private const int FrameHeight = 64;
 
-    // Expected by Player.cs: 6 columns x 4 rows of 32x32.
+    // Expected by Player.cs: 6 columns x 5 rows of frames.
     private const int SheetColumns = 6;
     private const int SheetRows = 5;
 
@@ -34,7 +35,7 @@ public static class PlayerSpriteSheetBuilder
 
         try
         {
-            using var sheet = new Image<Rgba32>(FrameSize * SheetColumns, FrameSize * SheetRows);
+            using var sheet = new Image<Rgba32>(FrameWidth * SheetColumns, FrameHeight * SheetRows);
             // New images default to 0 alpha; no explicit clear needed.
 
             if (TryBuildFromStrips(spritesFolder, sheet) || TryBuildFromNumberedFrames(spritesFolder, sheet))
@@ -126,28 +127,27 @@ public static class PlayerSpriteSheetBuilder
 
     private static void BlitRowFromStrip(Image<Rgba32> destSheet, Image<Rgba32> sourceStrip, int rowIndex, int requiredFrames)
     {
-        var sourceFrameSize = DetectSourceFrameSize(sourceStrip, requiredFrames);
-        var cols = Math.Max(1, sourceStrip.Width / sourceFrameSize);
-        var rows = Math.Max(1, sourceStrip.Height / sourceFrameSize);
+        var (sourceFrameW, sourceFrameH, cols, rows) = DetectStripLayout(sourceStrip, requiredFrames);
         var frames = Math.Max(1, cols * rows);
 
         for (var i = 0; i < requiredFrames; i++)
         {
             var sourceIndex = frames > 0 ? (i % frames) : 0;
-            var (sx, sy) = GetFrameOrigin(sourceIndex, cols, sourceFrameSize);
+            var sx = (sourceIndex % cols) * sourceFrameW;
+            var sy = (sourceIndex / cols) * sourceFrameH;
 
-            using var frame = sourceStrip.Clone(ctx => ctx.Crop(new SixLabors.ImageSharp.Rectangle(sx, sy, sourceFrameSize, sourceFrameSize)));
+            using var frame = sourceStrip.Clone(ctx => ctx.Crop(new SixLabors.ImageSharp.Rectangle(sx, sy, sourceFrameW, sourceFrameH)));
 
-            // Resize to the expected 32x32 frame size for Player.cs.
+            // Resize to the expected runtime frame size for Player.cs.
             using var resized = frame.Clone(ctx => ctx.Resize(new ResizeOptions
             {
-                Size = new SixLabors.ImageSharp.Size(FrameSize, FrameSize),
+                Size = new SixLabors.ImageSharp.Size(FrameWidth, FrameHeight),
                 Sampler = KnownResamplers.NearestNeighbor,
                 Mode = ResizeMode.Stretch
             }));
 
-            var dx = i * FrameSize;
-            var dy = rowIndex * FrameSize;
+            var dx = i * FrameWidth;
+            var dy = rowIndex * FrameHeight;
             destSheet.Mutate(ctx => ctx.DrawImage(resized, new SixLabors.ImageSharp.Point(dx, dy), 1f));
         }
     }
@@ -167,13 +167,13 @@ public static class PlayerSpriteSheetBuilder
             using var frame = Image.Load<Rgba32>(path);
             using var resized = frame.Clone(ctx => ctx.Resize(new ResizeOptions
             {
-                Size = new SixLabors.ImageSharp.Size(FrameSize, FrameSize),
+                Size = new SixLabors.ImageSharp.Size(FrameWidth, FrameHeight),
                 Sampler = KnownResamplers.NearestNeighbor,
                 Mode = ResizeMode.Stretch
             }));
 
-            var dx = i * FrameSize;
-            var dy = rowIndex * FrameSize;
+            var dx = i * FrameWidth;
+            var dy = rowIndex * FrameHeight;
             destSheet.Mutate(ctx => ctx.DrawImage(resized, new SixLabors.ImageSharp.Point(dx, dy), 1f));
         }
     }
@@ -184,13 +184,21 @@ public static class PlayerSpriteSheetBuilder
         BlitRowFromStrip(destSheet, strip, rowIndex, requiredFrames);
     }
 
-    private static (int x, int y) GetFrameOrigin(int index, int cols, int sourceFrameSize)
+    private static (int frameW, int frameH, int cols, int rows) DetectStripLayout(Image<Rgba32> sourceStrip, int requiredFrames)
     {
-        var row = index / cols;
-        var col = index % cols;
-        var x = col * sourceFrameSize;
-        var y = row * sourceFrameSize;
-        return (x, y);
+        // Common case for Content/Player/Sprites: a single horizontal strip with exactly N frames.
+        if (requiredFrames > 0 && sourceStrip.Width > 0 && (sourceStrip.Width % requiredFrames) == 0)
+        {
+            var frameW = sourceStrip.Width / requiredFrames;
+            var frameH = sourceStrip.Height;
+            return (Math.Max(1, frameW), Math.Max(1, frameH), requiredFrames, 1);
+        }
+
+        // Fallback: attempt square-grid detection (legacy packs or irregular inputs).
+        var sourceFrameSize = DetectSourceFrameSize(sourceStrip, requiredFrames);
+        var cols = Math.Max(1, sourceStrip.Width / sourceFrameSize);
+        var rows = Math.Max(1, sourceStrip.Height / sourceFrameSize);
+        return (sourceFrameSize, sourceFrameSize, cols, rows);
     }
 
     private static int DetectSourceFrameSize(Image<Rgba32> sourceStrip, int requiredFrames)

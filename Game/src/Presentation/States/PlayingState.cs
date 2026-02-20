@@ -23,9 +23,13 @@ namespace BlipBlopClone.Presentation.States;
 
 public sealed class PlayingState : IGameState
 {
-    private const float PlayerRenderScale = 5f;
-    private const float EnemyRenderScale = 4f;
-    private const int SpriteFrameSize = 32;
+    // LevelEditor world: 350x30 tiles on a 32px grid. Runtime uses a single scale so
+    // player + tiles + objects share the same coordinate system.
+    private const float WorldRenderScale = 4f;
+    private const int GridSize = 32;
+    private const int LevelGridTilesWide = 350;
+    private const int LevelGridTilesHigh = 30;
+    private const int PlayerAuthorHeight = 64;
 
     private sealed class LevelPlacedVisual
     {
@@ -65,6 +69,8 @@ public sealed class PlayingState : IGameState
     private Texture2D? _floorTileTexture;
     private float _floorSurfaceY;
     private float _floorTileScale;
+    private Rectangle _levelWorldBounds;
+    private bool _useProceduralFloor = true;
     private readonly Dictionary<string, Texture2D> _levelPlacedTextureCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<LevelPlacedVisual> _levelTiles = new();
     private readonly List<LevelPlacedVisual> _levelObjects = new();
@@ -98,17 +104,25 @@ public sealed class PlayingState : IGameState
         TryPlayLevelMusic();
 
         CreateRuntimeTextures();
+
+        _levelWorldBounds = ComputeLevelWorldBounds();
+
         _hudFont?.Dispose();
         _hudFont = new PixelFont(_context.GraphicsDevice);
         _hud = new HudRenderer(_hudFont, _context.Localization);
 
         _bulletFactory = new BulletFactory(_playerBulletTexture!, _enemyBulletTexture!);
+
         var floorY = GetFloorSurfaceY();
         _floorSurfaceY = floorY;
 
         _spawnPoint = ResolvePlayerSpawnPoint(_level, floorY);
         _player = new Player(_playerTexture!, _spawnPoint, _context.InputService, _bulletFactory);
+
+        _player.WorldBounds = _levelWorldBounds;
+        _player.UseGroundPlane = _useProceduralFloor;
         _player.GroundLevel = floorY;
+
         ApplyPlayerEquipment(force: true);
         _player.BulletFired += OnPlayerBulletFired;
 
@@ -121,18 +135,21 @@ public sealed class PlayingState : IGameState
 
         _hitPause = new HitPauseController();
         _world = new GameWorld(_context.CollisionSystem, _context.AnimationSystem, waveManager, _powerUpSystem, _particleSystem, _hitPause);
+        _world.SetWorldBounds(_levelWorldBounds);
         _world.ScoreAwarded += OnScoreAwarded;
         _world.EnemyDefeated += OnEnemyDefeated;
         _world.EnemyDamaged += OnEnemyDamaged;
         _world.PlayerDamaged += OnPlayerDamaged;
         _world.PowerUpApplied += OnPowerUpApplied;
         _world.LoadLevel(_player, staticColliders: _levelSolidColliders);
+
+        _context.Camera.ClampToWorldBounds(_levelWorldBounds);
     }
 
     private static Vector2 ResolvePlayerSpawnPoint(LevelConfig? level, float floorY)
     {
         // Back-compat default.
-        var fallback = new Vector2(96f, floorY - SpriteFrameSize * PlayerRenderScale);
+        var fallback = new Vector2(96f, floorY - PlayerAuthorHeight * WorldRenderScale);
 
         var p = level?.Player;
         if (p?.Position == null)
@@ -140,9 +157,9 @@ public sealed class PlayingState : IGameState
             return fallback;
         }
 
-        // Level is authored in pixel-art units; player runtime uses scaled pixels.
+        // Level is authored in pixel-art units; runtime uses scaled pixels.
         var author = new Vector2(p.Position.X, p.Position.Y);
-        var world = author * PlayerRenderScale;
+        var world = author * WorldRenderScale;
         return world;
     }
 
@@ -197,6 +214,7 @@ public sealed class PlayingState : IGameState
         _world.Update(gameTime);
         _context.Camera.SetTarget(_world.Player.Position);
         _context.Camera.Update(gameTime);
+        _context.Camera.ClampToWorldBounds(_levelWorldBounds);
 
         if (!_world.Player.IsActive)
         {
@@ -451,7 +469,17 @@ public sealed class PlayingState : IGameState
         _enemyBulletTexture = CreateSolidTexture(Color.OrangeRed, 7, 3);
         _pixelTexture = CreateSolidTexture(Color.White, 1, 1);
 
-        BuildFloor();
+        _useProceduralFloor = _level?.Tiles == null || _level.Tiles.Count == 0;
+        if (_useProceduralFloor)
+        {
+            BuildFloor();
+        }
+        else
+        {
+            DisposeTexture(ref _floorTileTexture);
+            _floorTileTexture = null;
+        }
+
         BuildBackground();
         BuildLevelPlacedVisuals();
     }
@@ -513,10 +541,10 @@ public sealed class PlayingState : IGameState
 
         // Editor values are authored in pixel-art units; runtime world uses scaled pixels.
         var r = new Rectangle(
-            (int)MathF.Round(c.X * EnemyRenderScale),
-            (int)MathF.Round(c.Y * EnemyRenderScale),
-            (int)MathF.Round(c.Width * EnemyRenderScale),
-            (int)MathF.Round(c.Height * EnemyRenderScale));
+            (int)MathF.Round(c.X * WorldRenderScale),
+            (int)MathF.Round(c.Y * WorldRenderScale),
+            (int)MathF.Round(c.Width * WorldRenderScale),
+            (int)MathF.Round(c.Height * WorldRenderScale));
 
         if (r.Width <= 0 || r.Height <= 0)
         {
@@ -556,10 +584,10 @@ public sealed class PlayingState : IGameState
         }
 
         var pos = new Vector2(e.Position?.X ?? 0f, e.Position?.Y ?? 0f);
-        var worldPos = pos * EnemyRenderScale;
+        var worldPos = pos * WorldRenderScale;
 
-        var w = tex.Width * EnemyRenderScale;
-        var h = tex.Height * EnemyRenderScale;
+        var w = tex.Width * WorldRenderScale;
+        var h = tex.Height * WorldRenderScale;
         var dest = new Rectangle(
             (int)MathF.Round(worldPos.X),
             (int)MathF.Round(worldPos.Y),
@@ -668,12 +696,33 @@ public sealed class PlayingState : IGameState
         _levelPlacedTextureCache.Clear();
     }
 
-    private float GetFloorSurfaceY() => 680f;
+    private Rectangle ComputeLevelWorldBounds()
+    {
+        var authorW = LevelGridTilesWide * GridSize;
+        var authorH = LevelGridTilesHigh * GridSize;
+        return new Rectangle(
+            x: 0,
+            y: 0,
+            width: (int)MathF.Round(authorW * WorldRenderScale),
+            height: (int)MathF.Round(authorH * WorldRenderScale));
+    }
+
+    private float GetFloorSurfaceY()
+    {
+        if (!_useProceduralFloor)
+        {
+            // Align to top of the bottom tile row.
+            return _levelWorldBounds.Bottom - GridSize * WorldRenderScale;
+        }
+
+        // Back-compat: fixed floor.
+        return 680f;
+    }
 
     private void BuildFloor()
     {
         DisposeTexture(ref _floorTileTexture);
-        _floorTileScale = EnemyRenderScale;
+        _floorTileScale = WorldRenderScale;
 
         var tilePath = TryPickFloorTilePath(_level);
         if (tilePath == null)
@@ -759,7 +808,7 @@ public sealed class PlayingState : IGameState
 
     private void DrawFloor(SpriteBatch spriteBatch)
     {
-        if (_floorTileTexture == null)
+        if (!_useProceduralFloor || _floorTileTexture == null)
         {
             return;
         }
@@ -914,7 +963,7 @@ public sealed class PlayingState : IGameState
             remaining[1] = 10;
         }
 
-        var y = _floorSurfaceY - SpriteFrameSize * EnemyRenderScale;
+        var y = _floorSurfaceY - GridSize * WorldRenderScale;
         var spawnPoints = new[]
         {
             new Vector2(520f, y),

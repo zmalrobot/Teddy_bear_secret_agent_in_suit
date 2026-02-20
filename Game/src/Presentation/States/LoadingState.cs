@@ -35,7 +35,9 @@ public sealed class LoadingState : IGameState
 
         _background?.Dispose();
         _background = null;
-        if (RandomBackgroundAssembler.TryBuild(_context.GraphicsDevice, out var bg))
+
+        // Initial loading screen background.
+        if (RandomBackgroundAssembler.TryBuildFromBackgroundPath(_context.GraphicsDevice, "Backgrounds/Main/Intro", out var bg))
         {
             _background = bg;
         }

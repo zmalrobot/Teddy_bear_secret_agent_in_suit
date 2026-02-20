@@ -22,6 +22,7 @@ public sealed class GameWorld
     private readonly List<Bullet> _bullets = new();
     private readonly List<PowerUp> _powerUps = new();
     private readonly List<Rectangle> _staticColliders = new();
+    private Rectangle? _worldBounds;
     private readonly CollisionSystem _collisionSystem;
     private readonly AnimationSystem _animationSystem;
     private readonly WaveManager _waveManager;
@@ -54,6 +55,11 @@ public sealed class GameWorld
     public Player Player { get; private set; } = null!;
     public WaveManager WaveManager => _waveManager;
     public HitPauseController HitPause => _hitPause;
+
+    public void SetWorldBounds(Rectangle? worldBounds)
+    {
+        _worldBounds = worldBounds;
+    }
 
     public void LoadLevel(Player player, IEnumerable<Enemy>? bootstrapEnemies = null, IReadOnlyList<Rectangle>? staticColliders = null)
     {
@@ -95,6 +101,10 @@ public sealed class GameWorld
                 enemy.BulletFired += OnEnemyBulletFired;
                 break;
             case Bullet bullet:
+                if (_worldBounds.HasValue)
+                {
+                    bullet.WorldBounds = _worldBounds;
+                }
                 _bullets.Add(bullet);
                 break;
             case PowerUp powerUp:

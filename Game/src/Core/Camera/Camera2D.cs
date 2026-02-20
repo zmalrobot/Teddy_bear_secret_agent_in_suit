@@ -74,4 +74,22 @@ public sealed class Camera2D
     {
         _shake.Trigger(intensity, duration);
     }
+
+    /// <summary>
+    /// Clamps camera position/target so the viewport stays within the provided world bounds.
+    /// The camera position is the world coordinate shown at the top-left of the screen.
+    /// </summary>
+    public void ClampToWorldBounds(Rectangle worldBounds)
+    {
+        var maxX = Math.Max(worldBounds.Left, worldBounds.Right - _viewport.Width);
+        var maxY = Math.Max(worldBounds.Top, worldBounds.Bottom - _viewport.Height);
+
+        _target = new Vector2(
+            Math.Clamp(_target.X, worldBounds.Left, maxX),
+            Math.Clamp(_target.Y, worldBounds.Top, maxY));
+
+        _position = new Vector2(
+            Math.Clamp(_position.X, worldBounds.Left, maxX),
+            Math.Clamp(_position.Y, worldBounds.Top, maxY));
+    }
 }
