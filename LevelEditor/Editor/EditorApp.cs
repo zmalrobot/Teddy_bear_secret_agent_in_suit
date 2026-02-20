@@ -22,7 +22,14 @@ public sealed class EditorApp : IDisposable
     private TextureCache? _textures;
     private DynamicSpriteFont? _font;
 
-    private readonly EditorPaths _paths = new();
+    private object? _focusedControl;
+
+    private bool _chooseContentRootRequested;
+
+    private readonly EditorUserSettingsStore _settingsStore = new();
+    private readonly EditorUserSettings _settings;
+    private EditorPaths _paths;
+    private string _contentRootBuffer;
     private readonly LevelJsonSerializer _serializer = new();
     private LevelDiscoveryService? _levelDiscovery;
     private AssetDiscoveryService? _assetDiscovery;
@@ -63,6 +70,13 @@ public sealed class EditorApp : IDisposable
     private DateTime _toastUntilUtc;
     private Color _toastColor = Color.White;
 
+    public EditorApp()
+    {
+        _settings = _settingsStore.Load();
+        _paths = new EditorPaths(_settings.ContentRoot);
+        _contentRootBuffer = _settings.ContentRoot ?? _paths.ContentRoot;
+    }
+
     private enum ColliderHandle
     {
         None,
@@ -87,9 +101,7 @@ public sealed class EditorApp : IDisposable
     public void Initialize(GameWindow window)
     {
         _window = window;
-        _levelDiscovery = new LevelDiscoveryService(_paths);
-        _assetDiscovery = new AssetDiscoveryService(_paths);
-        _levelCreation = new LevelCreationService(_paths, _serializer);
+        RecreateServicesForPaths();
 
         RefreshLevels();
     }
@@ -121,6 +133,12 @@ public sealed class EditorApp : IDisposable
     {
         _input.Update();
 
+        if (_chooseContentRootRequested)
+        {
+            _chooseContentRootRequested = false;
+            ChooseContentRootWithDialog();
+        }
+
         if (_input.IsKeyPressed(Keys.F1))
             _showColliders = !_showColliders;
         if (_input.IsKeyPressed(Keys.F2))
@@ -142,7 +160,7 @@ public sealed class EditorApp : IDisposable
         if (_gd is null || _primitives is null || _textures is null || _font is null)
             return;
 
-        var ui = new UiContext { Input = _input, Font = _font, Primitives = _primitives };
+        var ui = new UiContext { Input = _input, Font = _font, Primitives = _primitives, FocusedControl = _focusedControl };
 
         var w = _gd.Viewport.Width;
         var h = _gd.Viewport.Height;
@@ -160,6 +178,9 @@ public sealed class EditorApp : IDisposable
         DrawCanvas(sb, ui, canvas);
 
         DrawToast(sb, ui, topBar);
+
+        // Persist focus state for next frame.
+        _focusedControl = ui.FocusedControl;
 
         sb.End();
     }
@@ -192,10 +213,6 @@ public sealed class EditorApp : IDisposable
         var newRect = new Rectangle(x, y, 120, 32);
         if (Widgets.Button(sb, ui, newRect, "New Level"))
             CreateNewLevel();
-
-        var togglesX = rect.Right - 240;
-        _showColliders = Widgets.Checkbox(sb, ui, new Rectangle(togglesX, y, 120, 24), "Colliders (F1)", _showColliders);
-        _showGrid = Widgets.Checkbox(sb, ui, new Rectangle(togglesX + 120, y, 100, 24), "Grid (F2)", _showGrid);
 
         if (_level is null)
         {
@@ -286,6 +303,30 @@ public sealed class EditorApp : IDisposable
         var x = (float)(rect.X + pad);
         var y = (float)(rect.Y + pad);
 
+        // Settings
+        Widgets.Label(sb, ui, new Vector2(x, y), "Settings");
+        y += 30;
+
+        _showColliders = Widgets.Checkbox(sb, ui, new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24), "Colliders (F1)", _showColliders);
+        y += 26;
+        _showGrid = Widgets.Checkbox(sb, ui, new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24), "Grid (F2)", _showGrid);
+        y += 34;
+
+        Widgets.Label(sb, ui, new Vector2(x, y), "Content Root");
+        y += 22;
+
+        var pathRect = new Rectangle((int)x, (int)y, rect.Width - pad * 2, 58);
+        if (Widgets.MultiLineTextBox(sb, ui, pathRect, _paths.ContentRoot))
+            _chooseContentRootRequested = true;
+        y += 66;
+
+        var chooseRect = new Rectangle((int)x, (int)y, 110, 26);
+        if (Widgets.Button(sb, ui, chooseRect, "Choose"))
+            _chooseContentRootRequested = true;
+
+        y += 38;
+
+        // Inspector
         Widgets.Label(sb, ui, new Vector2(x, y), "Inspector");
         y += 28;
 
@@ -792,8 +833,18 @@ public sealed class EditorApp : IDisposable
 
         var levelKey = _levelKeys[Math.Clamp(_selectedLevelIndex, 0, _levelKeys.Count - 1)];
         var jsonPath = _paths.GetLevelJsonPath(levelKey);
-        _level = _serializer.LoadFromFile(jsonPath);
-        _loadedLevelKey = levelKey;
+        try
+        {
+            _level = _serializer.LoadFromFile(jsonPath);
+            _loadedLevelKey = levelKey;
+        }
+        catch (Exception ex)
+        {
+            _level = null;
+            _loadedLevelKey = null;
+            ShowToast($"Failed to load level: {ex.Message}", new Color(255, 200, 200));
+            return;
+        }
 
         var assets = _assetDiscovery.DiscoverAssets(levelKey);
         _tileAssets = assets.Tiles;
@@ -805,6 +856,76 @@ public sealed class EditorApp : IDisposable
         _activeBrush = null;
 
         _camera.Position = Vector2.Zero;
+    }
+
+    private void RecreateServicesForPaths()
+    {
+        _levelDiscovery = new LevelDiscoveryService(_paths);
+        _assetDiscovery = new AssetDiscoveryService(_paths);
+        _levelCreation = new LevelCreationService(_paths, _serializer);
+    }
+
+    private void ChooseContentRootWithDialog()
+    {
+        var initial = Directory.Exists(_paths.ContentRoot) ? _paths.ContentRoot : AppContext.BaseDirectory;
+        if (!FolderPicker.TryPickContentRoot(initial, out var selected) || string.IsNullOrWhiteSpace(selected))
+            return;
+
+        _contentRootBuffer = selected;
+        var newSetting = selected;
+
+        var newPaths = new EditorPaths(newSetting);
+        if (!Directory.Exists(newPaths.ContentRoot))
+        {
+            ShowToast("Content root folder does not exist", new Color(255, 200, 200));
+            return;
+        }
+
+        // Basic sanity check: it should look like the game's Content folder.
+        if (!Directory.Exists(Path.Combine(newPaths.ContentRoot, "Levels")) || !Directory.Exists(Path.Combine(newPaths.ContentRoot, "Backgrounds")))
+        {
+            ShowToast("Selected folder doesn't look like Content (missing Levels/Backgrounds)", new Color(255, 220, 180));
+            // Still allow setting it anyway, to keep behavior flexible.
+        }
+
+        _settings.ContentRoot = newSetting;
+        _settingsStore.Save(_settings);
+
+        // Swap paths + services.
+        _paths = newPaths;
+        RecreateServicesForPaths();
+
+        // Clear cached textures so paths can change safely.
+        if (_textures is not null)
+        {
+            _textures.Dispose();
+            _textures = new TextureCache();
+            if (_gd is not null)
+                _textures.Initialize(_gd);
+        }
+
+        RefreshLevels();
+
+        // Keep editing the same key if it exists in the new root.
+        if (!string.IsNullOrWhiteSpace(_loadedLevelKey))
+        {
+            var idx = _levelKeys.FindIndex(k => string.Equals(k, _loadedLevelKey, StringComparison.OrdinalIgnoreCase));
+            if (idx >= 0)
+            {
+                _selectedLevelIndex = idx;
+                LoadSelectedLevel();
+            }
+            else
+            {
+                _level = null;
+                _loadedLevelKey = null;
+                _tileAssets = Array.Empty<AssetItem>();
+                _objectAssets = Array.Empty<AssetItem>();
+                _backgroundAssets = Array.Empty<AssetItem>();
+            }
+        }
+
+        ShowToast("Content root updated", new Color(210, 255, 210));
     }
 
     private string ResolveTextureAbsolutePath(string levelKey, string texturePath)

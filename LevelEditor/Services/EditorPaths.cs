@@ -4,7 +4,16 @@ public sealed class EditorPaths
 {
     public EditorPaths(string? contentRoot = null)
     {
-        ContentRoot = contentRoot ?? Path.Combine(AppContext.BaseDirectory, "Content");
+        if (string.IsNullOrWhiteSpace(contentRoot))
+        {
+            ContentRoot = Path.Combine(AppContext.BaseDirectory, "Content");
+        }
+        else
+        {
+            // Allow relative paths; resolve against the editor executable folder.
+            ContentRoot = Path.GetFullPath(contentRoot, AppContext.BaseDirectory);
+        }
+
         LevelsRoot = Path.Combine(ContentRoot, "Levels");
         BackgroundsRoot = Path.Combine(ContentRoot, "Backgrounds");
     }

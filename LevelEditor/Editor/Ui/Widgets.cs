@@ -107,6 +107,31 @@ public static class Widgets
         return focused;
     }
 
+    public static bool MultiLineTextBox(SpriteBatch sb, UiContext ui, Rectangle rect, string text)
+    {
+        var hovered = ui.Input.IsMouseOver(rect);
+
+        var bg = hovered ? new Color(50, 50, 56) : new Color(42, 42, 48);
+        ui.Primitives.FillRect(sb, rect, bg);
+        ui.Primitives.DrawRect(sb, rect, new Color(90, 90, 98));
+
+        var paddingX = 6;
+        var paddingY = 4;
+        var maxWidth = Math.Max(1, rect.Width - paddingX * 2);
+
+        var y = rect.Y + paddingY;
+        foreach (var line in WrapText(ui, text ?? string.Empty, maxWidth))
+        {
+            if (y >= rect.Bottom - paddingY)
+                break;
+
+            sb.DrawString(ui.Font, line, new Vector2(rect.X + paddingX, y), new Color(230, 230, 230));
+            y += (int)Math.Ceiling(ui.Measure("Ay").Y);
+        }
+
+        return ui.Input.LeftPressed && hovered;
+    }
+
     public static int ListBox(SpriteBatch sb, UiContext ui, Rectangle rect, IReadOnlyList<string> items, int selectedIndex, ref int scroll, int itemHeight = 22)
     {
         ui.Primitives.FillRect(sb, rect, new Color(34, 34, 38));
@@ -241,8 +266,66 @@ public static class Widgets
             Keys.OemQuotes => shift ? '"' : '\'',
             Keys.OemOpenBrackets => shift ? '{' : '[',
             Keys.OemCloseBrackets => shift ? '}' : ']',
+            // Common for Windows paths.
+            Keys.OemPipe => shift ? '|' : '\\',
             Keys.Space => ' ',
             _ => '\0'
         };
+    }
+
+    private static IReadOnlyList<string> WrapText(UiContext ui, string text, int maxWidth)
+    {
+        if (string.IsNullOrEmpty(text))
+            return Array.Empty<string>();
+
+        // Prefer wrapping on path separators for readability.
+        var tokens = text
+            .Replace('\\', '/')
+            .Split('/', StringSplitOptions.None);
+
+        var lines = new List<string>();
+        var current = "";
+
+        foreach (var token in tokens)
+        {
+            var piece = (current.Length == 0 ? token : current + "/" + token);
+            if (ui.Measure(piece).X <= maxWidth)
+            {
+                current = piece;
+                continue;
+            }
+
+            if (!string.IsNullOrEmpty(current))
+            {
+                lines.Add(current);
+                current = token;
+                continue;
+            }
+
+            // Single segment is too long; hard-wrap by character count.
+            var hard = token;
+            while (hard.Length > 0)
+            {
+                var take = Math.Min(hard.Length, 32);
+                var part = hard[..take];
+                while (take > 1 && ui.Measure(part).X > maxWidth)
+                {
+                    take--;
+                    part = hard[..take];
+                }
+                lines.Add(part);
+                hard = hard[take..];
+            }
+            current = "";
+        }
+
+        if (!string.IsNullOrEmpty(current))
+            lines.Add(current);
+
+        // Convert back to Windows separators for display.
+        for (var i = 0; i < lines.Count; i++)
+            lines[i] = lines[i].Replace('/', '\\');
+
+        return lines;
     }
 }
