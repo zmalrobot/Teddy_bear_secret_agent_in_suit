@@ -8,6 +8,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
+using System.Text.RegularExpressions;
 
 namespace KillTheBrainrot.LevelEditor.Editor;
 
@@ -170,18 +171,35 @@ public sealed class EditorApp : IDisposable
         var rightPanel = new Rectangle(w - 340, topBar.Bottom, 340, h - topBar.Height);
         var canvas = new Rectangle(leftPanel.Right, topBar.Bottom, w - leftPanel.Width - rightPanel.Width, h - topBar.Height);
 
-        sb.Begin(samplerState: SamplerState.PointClamp);
+        // MonoGame scissor state can behave like it's captured at Begin(),
+        // so we use separate passes with the scissor rectangle set BEFORE Begin().
+        var rasterizer = new RasterizerState { ScissorTestEnable = true };
+        var full = new Rectangle(0, 0, w, h);
 
-        // Draw main panels first, then the top bar last so dropdowns/overlays are not hidden.
+        // Pass 1: panels
+        _gd.ScissorRectangle = full;
+        sb.Begin(samplerState: SamplerState.PointClamp, rasterizerState: rasterizer);
         DrawLeftPanel(sb, ui, leftPanel);
         DrawRightPanel(sb, ui, rightPanel);
-        DrawCanvas(sb, ui, canvas);
+        sb.End();
+
+        // Pass 2: canvas (clipped)
+        if (canvas.Width > 0 && canvas.Height > 0)
+        {
+            _gd.ScissorRectangle = canvas;
+            sb.Begin(samplerState: SamplerState.PointClamp, rasterizerState: rasterizer);
+            DrawCanvas(sb, ui, canvas);
+            sb.End();
+        }
+
+        // Pass 3: top bar + toast (drawn last so dropdown overlays everything)
+        _gd.ScissorRectangle = full;
+        sb.Begin(samplerState: SamplerState.PointClamp, rasterizerState: rasterizer);
         DrawTopBar(sb, ui, topBar);
         DrawToast(sb, ui, topBar);
 
         // Persist focus state for next frame.
         _focusedControl = ui.FocusedControl;
-
         sb.End();
     }
 
@@ -431,12 +449,7 @@ public sealed class EditorApp : IDisposable
             return;
         }
 
-        // Background (optional)
-        if (_backgroundAssets.Count > 0)
-        {
-            var bgTex = _textures.GetOrLoad(_backgroundAssets[0].AbsoluteFilePath);
-            sb.Draw(bgTex, rect.Location.ToVector2() - _camera.Position, Color.White);
-        }
+        DrawLevelBackground(sb, rect);
 
         if (_showGrid)
             DrawGrid(sb, rect);
@@ -464,6 +477,87 @@ public sealed class EditorApp : IDisposable
         var mouseWorld = _camera.ScreenToWorld(_input.MousePositionVector2(), rect);
         var snap = Snap(mouseWorld);
         Widgets.Label(sb, ui, new Vector2(rect.X + 8, rect.Bottom - 24), $"Mouse: {snap.X:0},{snap.Y:0}  Cam: {_camera.Position.X:0},{_camera.Position.Y:0}", new Color(170, 170, 170));
+    }
+
+    private void DrawLevelBackground(SpriteBatch sb, Rectangle canvas)
+    {
+        if (_textures is null || _backgroundAssets.Count == 0)
+            return;
+
+        // Match the game's ordering heuristic (RandomBackgroundAssembler).
+        var ordered = _backgroundAssets
+            .OrderBy(a => GetLayerPriority(a.AbsoluteFilePath))
+            .ThenBy(a => Path.GetFileName(a.AbsoluteFilePath), StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        var count = ordered.Length;
+        for (var i = 0; i < count; i++)
+        {
+            var item = ordered[i];
+            var tex = _textures.GetOrLoad(item.AbsoluteFilePath);
+
+            var t = count == 1 ? 0f : i / (float)(count - 1);
+            var scroll = MathHelper.Lerp(0.02f, 0.26f, t);
+
+            DrawParallaxLayerTiled(sb, canvas, tex, scrollFactor: scroll, baseOffset: Vector2.Zero);
+        }
+    }
+
+    private void DrawParallaxLayerTiled(SpriteBatch sb, Rectangle canvas, Texture2D tex, float scrollFactor, Vector2 baseOffset)
+    {
+        if (tex.Width <= 0 || tex.Height <= 0)
+            return;
+
+        // Scale up to fill canvas height (like the game scales to viewport height).
+        var scale = tex.Height > 0 && tex.Height < canvas.Height
+            ? canvas.Height / (float)tex.Height
+            : 1f;
+
+        var scaledW = tex.Width * scale;
+        var scaledH = tex.Height * scale;
+        if (scaledW <= 0.01f || scaledH <= 0.01f)
+            return;
+
+        // Parallax offset is based on camera top-left.
+        var offset = baseOffset - _camera.Position * scrollFactor;
+
+        // Tile horizontally in canvas local space, do not tile vertically.
+        var startX = (int)MathF.Floor((0 - offset.X) / scaledW) - 1;
+        var endX = (int)MathF.Floor((canvas.Width - offset.X) / scaledW) + 1;
+
+        for (var x = startX; x <= endX; x++)
+        {
+            var pos = new Vector2(x * scaledW + offset.X, offset.Y);
+            var dest = new Rectangle(
+                canvas.X + (int)MathF.Round(pos.X),
+                canvas.Y + (int)MathF.Round(pos.Y),
+                (int)MathF.Ceiling(scaledW),
+                (int)MathF.Ceiling(scaledH));
+
+            sb.Draw(tex, dest, null, Color.White);
+        }
+    }
+
+    private static int GetLayerPriority(string path)
+    {
+        var name = Path.GetFileNameWithoutExtension(path) ?? string.Empty;
+        name = name.ToLowerInvariant();
+
+        var match = Regex.Match(name, "^(?<n>\\d{1,3})[ _-]");
+        if (match.Success && int.TryParse(match.Groups["n"].Value, out var n))
+            return n;
+
+        if (name.Contains("sky")) return 0;
+        if (name == "bg" || name.EndsWith("_bg") || name.Contains("background") || name.Contains("back")) return 1;
+        if (name.Contains("mount") || name.Contains("mountain")) return 2;
+        if (name.Contains("hill") || name.Contains("tree") || name.Contains("cloud")) return 3;
+        if (name.Contains("ruins_bg")) return 4;
+        if (name.Contains("ruins")) return 5;
+        if (name.Contains("city") || name.Contains("build")) return 6;
+        if (name.Contains("wall") || name.Contains("column")) return 7;
+        if (name.Contains("floor") || name.Contains("stone") || name.Contains("grass") || name.Contains("ground")) return 8;
+        if (name.Contains("fg") || name.Contains("front")) return 90;
+        return 50;
     }
 
     private void DrawGrid(SpriteBatch sb, Rectangle canvas)
