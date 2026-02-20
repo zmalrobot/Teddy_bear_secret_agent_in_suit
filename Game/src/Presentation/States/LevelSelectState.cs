@@ -35,7 +35,8 @@ public sealed class LevelSelectState : IGameState
         _background?.Dispose();
         _background = null;
 
-        if (RandomBackgroundAssembler.TryBuild(_context.GraphicsDevice, out var bg))
+        // Level selection screen background.
+        if (RandomBackgroundAssembler.TryBuildFromBackgroundPath(_context.GraphicsDevice, "Backgrounds/Main/LelvelSelection", out var bg))
         {
             _background = bg;
             return;

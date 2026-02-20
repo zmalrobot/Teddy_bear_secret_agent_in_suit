@@ -21,6 +21,7 @@ public sealed class OptionsState : IGameState
     private bool _isPickingLanguage;
     private int _languageIndex;
     private TranslationFile[] _languages = System.Array.Empty<TranslationFile>();
+    private int _maxFramerateCeiling;
 
     private readonly Point[] _resolutions =
     {
@@ -75,6 +76,7 @@ public sealed class OptionsState : IGameState
         _font = new PixelFont(_context.GraphicsDevice);
         _selectedIndex = 0;
         _isPickingLanguage = false;
+        _maxFramerateCeiling = GetMaxRefreshRateOrFallback();
 
         _languages = _context.Localization.GetLanguagesOrderedByName().ToArray();
         _languageIndex = GetInitialLanguageIndex(_languages);
@@ -333,7 +335,7 @@ public sealed class OptionsState : IGameState
                 break;
 
             case Option.MaxFramerate:
-                settings.MaxFramerate = NextMaxFramerate(settings.MaxFramerate, +1);
+                settings.MaxFramerate = NextMaxFramerate(settings.MaxFramerate, +1, _maxFramerateCeiling);
                 break;
 
             case Option.Gpu:
@@ -390,7 +392,7 @@ public sealed class OptionsState : IGameState
                 break;
 
             case Option.MaxFramerate:
-                settings.MaxFramerate = NextMaxFramerate(settings.MaxFramerate, direction);
+                settings.MaxFramerate = NextMaxFramerate(settings.MaxFramerate, direction, _maxFramerateCeiling);
                 break;
 
             case Option.MasterVolume:
@@ -416,27 +418,163 @@ public sealed class OptionsState : IGameState
         return (RendererBackend)value;
     }
 
-    private static int NextMaxFramerate(int current, int direction)
+    private static int NextMaxFramerate(int current, int direction, int maxRefreshRate)
     {
-        var options = new[] { 0, 30, 60, 120, 144, 240 };
-        var index = 0;
-        for (var i = 0; i < options.Length; i++)
+        // Build options dynamically: Unlimited (0) + 5..max in steps of 5, plus the exact max refresh rate
+        // if it isn't divisible by 5.
+        if (maxRefreshRate < 0)
         {
-            if (options[i] == current)
+            maxRefreshRate = 0;
+        }
+
+        // Keep the list within a sane bound in case a driver reports something weird.
+        if (maxRefreshRate > 1000)
+        {
+            maxRefreshRate = 1000;
+        }
+
+        var values = new System.Collections.Generic.List<int>(capacity: 256) { 0 };
+
+        var step = 5;
+        var upper = maxRefreshRate;
+        if (upper > 0)
+        {
+            var upperStep = (upper / step) * step;
+            for (var v = step; v <= upperStep; v += step)
             {
-                index = i;
-                break;
+                values.Add(v);
+            }
+
+            if (upper % step != 0 && upper > step)
+            {
+                values.Add(upper);
             }
         }
 
-        direction = direction >= 0 ? 1 : -1;
-        index = (index + direction) % options.Length;
-        if (index < 0)
+        // If max refresh rate couldn't be detected, fall back to a reasonable ceiling.
+        if (values.Count == 1)
         {
-            index += options.Length;
+            for (var v = step; v <= 240; v += step)
+            {
+                values.Add(v);
+            }
         }
 
-        return options[index];
+        // Find current index (or closest).
+        var index = values.IndexOf(current);
+        if (index < 0)
+        {
+            // Snap to the nearest entry.
+            var bestIndex = 0;
+            var bestDist = int.MaxValue;
+            for (var i = 0; i < values.Count; i++)
+            {
+                var dist = System.Math.Abs(values[i] - current);
+                if (dist < bestDist)
+                {
+                    bestDist = dist;
+                    bestIndex = i;
+                }
+            }
+            index = bestIndex;
+        }
+
+        direction = direction >= 0 ? 1 : -1;
+        index = (index + direction) % values.Count;
+        if (index < 0)
+        {
+            index += values.Count;
+        }
+
+        return values[index];
+    }
+
+    private int GetMaxRefreshRateOrFallback()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return 0;
+        }
+
+        try
+        {
+            return WindowsDisplay.TryGetPrimaryDisplayRefreshRateHz() ?? 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private static class WindowsDisplay
+    {
+        private const int ENUM_CURRENT_SETTINGS = -1;
+
+        public static int? TryGetPrimaryDisplayRefreshRateHz()
+        {
+            var devMode = new DEVMODE();
+            devMode.dmSize = (short)System.Runtime.InteropServices.Marshal.SizeOf<DEVMODE>();
+            if (!EnumDisplaySettings(null, ENUM_CURRENT_SETTINGS, ref devMode))
+            {
+                return null;
+            }
+
+            // Windows may report 1 for "default".
+            var hz = (int)devMode.dmDisplayFrequency;
+            if (hz <= 1)
+            {
+                return null;
+            }
+
+            return hz;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern bool EnumDisplaySettings(string? deviceName, int modeNum, ref DEVMODE devMode);
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private struct DEVMODE
+        {
+            private const int CCHDEVICENAME = 32;
+            private const int CCHFORMNAME = 32;
+
+            [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = CCHDEVICENAME)]
+            public string dmDeviceName;
+            public short dmSpecVersion;
+            public short dmDriverVersion;
+            public short dmSize;
+            public short dmDriverExtra;
+            public int dmFields;
+
+            public int dmPositionX;
+            public int dmPositionY;
+            public int dmDisplayOrientation;
+            public int dmDisplayFixedOutput;
+
+            public short dmColor;
+            public short dmDuplex;
+            public short dmYResolution;
+            public short dmTTOption;
+            public short dmCollate;
+
+            [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = CCHFORMNAME)]
+            public string dmFormName;
+            public short dmLogPixels;
+            public int dmBitsPerPel;
+            public int dmPelsWidth;
+            public int dmPelsHeight;
+            public int dmDisplayFlags;
+            public int dmDisplayFrequency;
+
+            public int dmICMMethod;
+            public int dmICMIntent;
+            public int dmMediaType;
+            public int dmDitherType;
+            public int dmReserved1;
+            public int dmReserved2;
+            public int dmPanningWidth;
+            public int dmPanningHeight;
+        }
     }
 
     private static string FormatRenderer(RendererBackend backend)
