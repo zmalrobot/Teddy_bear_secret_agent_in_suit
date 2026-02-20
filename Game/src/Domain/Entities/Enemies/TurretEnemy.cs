@@ -2,6 +2,7 @@ using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Domain.Factories;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Domain.Entities;
 
@@ -32,6 +33,12 @@ public sealed class TurretEnemy : Enemy
     private void FireSpread()
     {
         var baseDirection = DirectionToPlayer();
+
+        StructuredLog.Info("AI", nameof(TurretEnemy), nameof(FireSpread), "Turret fire spread", new
+        {
+            baseDir = new { x = baseDirection.X, y = baseDirection.Y }
+        }, Id.ToString());
+
         EmitBullet(baseDirection);
         var left = new Vector2(baseDirection.X, baseDirection.Y);
         left = Vector2.TransformNormal(left, Matrix.CreateRotationZ(MathHelper.ToRadians(-15f)));

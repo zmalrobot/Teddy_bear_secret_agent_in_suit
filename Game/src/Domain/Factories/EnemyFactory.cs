@@ -2,6 +2,7 @@ using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Domain.Entities;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Domain.Factories;
 
@@ -42,6 +43,16 @@ public sealed class EnemyFactory
 
         enemy.ApplyVisual(visual);
         enemy.FloorY = DefaultFloorY;
+
+        StructuredLog.Info("AI", nameof(EnemyFactory), nameof(Create), "Enemy created", new
+        {
+            enemyId,
+            enemyType = type.ToString(),
+            concreteType = enemy.GetType().Name,
+            position = new { x = position.X, y = position.Y },
+            floorY = enemy.FloorY
+        }, enemy.Id.ToString());
+
         return enemy;
     }
 

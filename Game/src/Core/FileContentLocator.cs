@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Core;
 
@@ -100,8 +101,9 @@ public static class FileContentLocator
             Directory.CreateDirectory(path);
             return path;
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Persistence", nameof(FileContentLocator), nameof(TryGetPlayerRoot), "Failed to create player root directory", ex, new { path });
             return null;
         }
     }
@@ -113,6 +115,7 @@ public static class FileContentLocator
             var baseDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrWhiteSpace(baseDir))
             {
+                StructuredLog.Warn("Persistence", nameof(FileContentLocator), nameof(TryGetPlayerProgressPath), "LocalApplicationData path unavailable");
                 return null;
             }
 
@@ -124,8 +127,9 @@ public static class FileContentLocator
 
             return Path.Combine(dir, "player.json");
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Persistence", nameof(FileContentLocator), nameof(TryGetPlayerProgressPath), "Failed to get player progress path", ex, new { createDirectories });
             return null;
         }
     }

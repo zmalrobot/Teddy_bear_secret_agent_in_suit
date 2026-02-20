@@ -4,6 +4,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Domain.Entities;
 using BlipBlopClone.Domain.PowerUps;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Domain.Systems;
 
@@ -28,7 +29,16 @@ public sealed class PowerUpSystem
         if (_spawnTimer <= 0f)
         {
             _spawnTimer = _interval + (float)_random.NextDouble() * 5f;
-            spawned.Add(CreateRandomPowerUp());
+            var powerUp = CreateRandomPowerUp();
+            spawned.Add(powerUp);
+
+            StructuredLog.Info("Gameplay", nameof(PowerUpSystem), nameof(Update), "PowerUp spawned", new
+            {
+                powerUpId = powerUp.Id.ToString(),
+                type = powerUp.Type.ToString(),
+                position = new { x = powerUp.Position.X, y = powerUp.Position.Y },
+                nextSpawnInSeconds = _spawnTimer
+            });
         }
 
         return spawned;

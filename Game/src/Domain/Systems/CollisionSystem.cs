@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using BlipBlopClone.Domain.Entities;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Domain.Systems;
 
@@ -32,6 +33,11 @@ public sealed class CollisionSystem
 
             if (staticColliders != null && staticColliders.Count > 0 && IntersectsAny(bullet.BoundingBox, staticColliders))
             {
+                StructuredLog.Debug("Physics", nameof(CollisionSystem), nameof(Resolve), "Bullet hit static collider", new
+                {
+                    bulletId = bullet.Id.ToString(),
+                    playerOwned = bullet.IsPlayerOwned
+                }, player.Id.ToString());
                 bullet.Deactivate();
                 continue;
             }
@@ -51,9 +57,25 @@ public sealed class CollisionSystem
                         enemy.TakeDamage(bullet.Damage, direction);
                         enemyDamaged(enemy, direction);
                         bullet.Deactivate();
+
+                        StructuredLog.Info("Physics", nameof(CollisionSystem), nameof(Resolve), "Bullet hit enemy", new
+                        {
+                            bulletId = bullet.Id.ToString(),
+                            enemyId = enemy.Id.ToString(),
+                            damage = bullet.Damage,
+                            dir = new { x = direction.X, y = direction.Y }
+                        }, enemy.Id.ToString());
+
                         if (enemy.ConsumeJustDefeated())
                         {
                             enemyKilled(enemy);
+
+                            StructuredLog.Info("AI", nameof(CollisionSystem), nameof(Resolve), "Enemy killed", new
+                            {
+                                enemyId = enemy.Id.ToString(),
+                                source = "playerBullet",
+                                bulletId = bullet.Id.ToString()
+                            }, enemy.Id.ToString());
                         }
 
                         break;
@@ -68,6 +90,13 @@ public sealed class CollisionSystem
                     player.TakeDamage(bullet.Damage, direction);
                     bullet.Deactivate();
                     playerHit(direction);
+
+                    StructuredLog.Info("Physics", nameof(CollisionSystem), nameof(Resolve), "Bullet hit player", new
+                    {
+                        bulletId = bullet.Id.ToString(),
+                        damage = bullet.Damage,
+                        dir = new { x = direction.X, y = direction.Y }
+                    }, player.Id.ToString());
                 }
             }
         }
@@ -84,6 +113,13 @@ public sealed class CollisionSystem
                 var direction = NormalizeSafe(player.Position - enemy.Position);
                 player.TakeDamage(1, direction);
                 playerHit(direction);
+
+                StructuredLog.Info("Physics", nameof(CollisionSystem), nameof(Resolve), "Enemy contact hit player", new
+                {
+                    enemyId = enemy.Id.ToString(),
+                    damage = 1,
+                    dir = new { x = direction.X, y = direction.Y }
+                }, player.Id.ToString());
             }
         }
 
@@ -121,6 +157,13 @@ public sealed class CollisionSystem
             {
                 powerUp.Deactivate();
                 powerUpCollected(powerUp);
+
+                StructuredLog.Info("Gameplay", nameof(CollisionSystem), nameof(Resolve), "PowerUp collected", new
+                {
+                    powerUpId = powerUp.Id.ToString(),
+                    type = powerUp.Type.ToString(),
+                    position = new { x = powerUp.Position.X, y = powerUp.Position.Y }
+                }, player.Id.ToString());
             }
         }
     }

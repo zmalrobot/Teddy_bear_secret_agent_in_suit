@@ -2,6 +2,7 @@ using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Domain.Factories;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Domain.Entities;
 
@@ -41,6 +42,16 @@ public sealed class ChargerEnemy : Enemy
             _chargeDirection = Vector2.Normalize(toPlayer);
             Velocity = _chargeDirection * _chargeSpeed;
             _cooldown = _cooldownDuration;
+
+            StructuredLog.Info("AI", nameof(ChargerEnemy), nameof(UpdateBehavior), "Charge triggered", new
+            {
+                distance,
+                triggerRange = _triggerRange,
+                chargeSpeed = _chargeSpeed,
+                cooldown = _cooldownDuration,
+                dir = new { x = _chargeDirection.X, y = _chargeDirection.Y }
+            }, Id.ToString());
+
             EmitBullet(_chargeDirection);
         }
         else

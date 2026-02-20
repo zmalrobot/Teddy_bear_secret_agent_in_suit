@@ -6,6 +6,7 @@ using BlipBlopClone.Core.States;
 using BlipBlopClone.Presentation.UI;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -34,6 +35,12 @@ public sealed class LevelLoadingState : IGameState
 
     public void OnEnter()
     {
+        StructuredLog.Info("State", nameof(LevelLoadingState), nameof(OnEnter), "Enter LevelLoadingState", new
+        {
+            levelOrder = _level?.LevelOrder,
+            levelName = _level?.LevelName
+        });
+
         _elapsed = 0;
         _font = new PixelFont(_context.GraphicsDevice);
 
@@ -53,9 +60,11 @@ public sealed class LevelLoadingState : IGameState
             try
             {
                 _gif = AnimatedGifTexture.LoadFromFile(_context.GraphicsDevice, gifPath);
+                StructuredLog.Info("Content", nameof(LevelLoadingState), nameof(OnEnter), "Loading GIF loaded", new { gifPath });
             }
-            catch
+            catch (Exception ex)
             {
+                StructuredLog.Error("Content", nameof(LevelLoadingState), nameof(OnEnter), "Failed to load loading GIF", ex, new { gifPath });
                 _gif?.Dispose();
                 _gif = null;
             }
@@ -64,6 +73,12 @@ public sealed class LevelLoadingState : IGameState
 
     public void OnExit()
     {
+        StructuredLog.Info("State", nameof(LevelLoadingState), nameof(OnExit), "Exit LevelLoadingState", new
+        {
+            levelOrder = _level?.LevelOrder,
+            levelName = _level?.LevelName
+        });
+
         _gif?.Dispose();
         _gif = null;
 
@@ -82,6 +97,12 @@ public sealed class LevelLoadingState : IGameState
 
         if (_elapsed >= MinDisplaySeconds)
         {
+            StructuredLog.Info("State", nameof(LevelLoadingState), nameof(Update), "Transition to PlayingState", new
+            {
+                levelOrder = _level?.LevelOrder,
+                levelName = _level?.LevelName,
+                elapsedSeconds = _elapsed
+            });
             _stateManager.Change(new PlayingState(_context, _stateManager, _level));
         }
     }
@@ -177,8 +198,9 @@ public sealed class LevelLoadingState : IGameState
             var files = Directory.GetFiles(dir, "*.gif", SearchOption.TopDirectoryOnly);
             return files.Length > 0 ? files[0] : null;
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Content", nameof(LevelLoadingState), nameof(TryFindGifPath), "Failed to find loading GIF", ex);
             return null;
         }
     }

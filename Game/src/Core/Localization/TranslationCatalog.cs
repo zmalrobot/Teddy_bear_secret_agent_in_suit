@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Core.Localization;
 
@@ -21,6 +22,7 @@ public static class TranslationCatalog
         var root = FileContentLocator.TryGetTranslationsRoot();
         if (root == null)
         {
+            StructuredLog.Warn("Localization", nameof(TranslationCatalog), nameof(LoadAll), "Translations root not found");
             return Array.Empty<TranslationFile>();
         }
 
@@ -29,8 +31,9 @@ public static class TranslationCatalog
         {
             files = Directory.GetFiles(root, "*.json", SearchOption.TopDirectoryOnly);
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Localization", nameof(TranslationCatalog), nameof(LoadAll), "Failed to enumerate translations", ex, new { root });
             return Array.Empty<TranslationFile>();
         }
 
@@ -44,6 +47,8 @@ public static class TranslationCatalog
             }
         }
 
+        StructuredLog.Info("Localization", nameof(TranslationCatalog), nameof(LoadAll), "Translations loaded", new { count = list.Count, root });
+
         return list
             .OrderBy(t => t.LanguageName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(t => t.Locale, StringComparer.OrdinalIgnoreCase)
@@ -55,6 +60,7 @@ public static class TranslationCatalog
         var all = LoadAll();
         if (all.Count == 0)
         {
+            StructuredLog.Warn("Localization", nameof(TranslationCatalog), nameof(LoadStartupTranslation), "No translations found; trying en_EN fallback");
             return TryLoadEnEn();
         }
 
@@ -91,8 +97,9 @@ public static class TranslationCatalog
         {
             files = Directory.GetFiles(root, "*.json", SearchOption.TopDirectoryOnly);
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Localization", nameof(TranslationCatalog), nameof(TrySetCurrentLanguage), "Failed to enumerate translations", ex, new { root, locale });
             return false;
         }
 
@@ -114,11 +121,14 @@ public static class TranslationCatalog
                 var output = node.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
                 File.WriteAllText(path, output);
             }
-            catch
+            catch (Exception ex)
             {
+                StructuredLog.Error("Localization", nameof(TranslationCatalog), nameof(TrySetCurrentLanguage), "Failed to update translation file", ex, new { path, locale });
                 allOk = false;
             }
         }
+
+        StructuredLog.Info("Localization", nameof(TranslationCatalog), nameof(TrySetCurrentLanguage), "Set current language complete", new { locale, success = allOk });
 
         return allOk;
     }
@@ -149,8 +159,9 @@ public static class TranslationCatalog
 
             return t;
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Localization", nameof(TranslationCatalog), nameof(TryLoad), "Failed to load translation file", ex, new { filePath });
             return null;
         }
     }

@@ -2,6 +2,7 @@ using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Domain.Factories;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Domain.Entities;
 
@@ -34,10 +35,24 @@ public sealed class PatrolEnemy : Enemy
         if (Position.X > _origin.X + _patrolDistance)
         {
             _direction = -1;
+            StructuredLog.Debug("AI", nameof(PatrolEnemy), nameof(UpdateBehavior), "Patrol direction flip", new
+            {
+                direction = _direction,
+                originX = _origin.X,
+                patrolDistance = _patrolDistance,
+                positionX = Position.X
+            }, Id.ToString());
         }
         else if (Position.X < _origin.X - _patrolDistance)
         {
             _direction = 1;
+            StructuredLog.Debug("AI", nameof(PatrolEnemy), nameof(UpdateBehavior), "Patrol direction flip", new
+            {
+                direction = _direction,
+                originX = _origin.X,
+                patrolDistance = _patrolDistance,
+                positionX = Position.X
+            }, Id.ToString());
         }
 
         IsFacingRight = _direction >= 0;

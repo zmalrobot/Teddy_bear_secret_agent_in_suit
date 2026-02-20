@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using BlipBlopClone.Domain.Entities;
 using BlipBlopClone.Domain.Factories;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Domain.Systems;
 
@@ -33,6 +34,11 @@ public sealed class WaveManager
         }
         CurrentWave = 0;
         _countdown = 2f;
+
+        StructuredLog.Info("Gameplay", nameof(WaveManager), nameof(LoadWaves), "Waves loaded", new
+        {
+            totalWaves = TotalWaves
+        });
     }
 
     public IEnumerable<Enemy> Update(GameTime gameTime, int activeEnemyCount)
@@ -58,10 +64,25 @@ public sealed class WaveManager
 
         CurrentWave++;
         var wave = _waves.Dequeue();
+
+        StructuredLog.Info("Gameplay", nameof(WaveManager), nameof(Update), "Wave started", new
+        {
+            currentWave = CurrentWave,
+            totalWaves = TotalWaves,
+            spawns = wave.Spawns.Count,
+            delayAfterWave = wave.DelayAfterWave
+        });
+
         foreach (var spawn in wave.Spawns)
         {
             spawned.Add(_enemyFactory.Create(spawn.EnemyId, spawn.Position));
         }
+
+        StructuredLog.Info("Gameplay", nameof(WaveManager), nameof(Update), "Wave spawn complete", new
+        {
+            currentWave = CurrentWave,
+            spawned = spawned.Count
+        });
 
         _countdown = wave.DelayAfterWave;
         return spawned;

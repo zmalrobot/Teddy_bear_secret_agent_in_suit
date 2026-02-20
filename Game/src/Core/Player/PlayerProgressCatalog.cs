@@ -6,6 +6,7 @@ using System.Text.Json;
 using BlipBlopClone.Core.Levels;
 using Microsoft.Xna.Framework;
 using BlipBlopClone.Core;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Core.Player;
 
@@ -28,14 +29,26 @@ public static class PlayerProgressCatalog
             var loaded = TryLoadFromDisk();
             if (loaded?.Settings == null)
             {
+                StructuredLog.Debug("Persistence", nameof(PlayerProgressCatalog), nameof(TryLoadSettingsInto), "No settings found in progress file");
                 return false;
             }
 
             CopySettings(loaded.Settings, settings);
+            StructuredLog.Info("Persistence", nameof(PlayerProgressCatalog), nameof(TryLoadSettingsInto), "Settings loaded", new
+            {
+                renderer = settings.Renderer.ToString(),
+                vsync = settings.VSync,
+                maxFramerate = settings.MaxFramerate,
+                locale = settings.Locale,
+                windowMode = settings.WindowMode.ToString(),
+                preferredAdapterIndex = settings.PreferredAdapterIndex,
+                audioEnabled = settings.AudioEnabled
+            });
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Persistence", nameof(PlayerProgressCatalog), nameof(TryLoadSettingsInto), "Failed to load settings", ex);
             return false;
         }
     }
@@ -53,10 +66,13 @@ public static class PlayerProgressCatalog
 
             Current.Settings ??= new GameSettings();
             CopySettings(settings, Current.Settings);
-            return SaveCurrent();
+            var ok = SaveCurrent();
+            StructuredLog.Info("Persistence", nameof(PlayerProgressCatalog), nameof(TrySaveSettings), "Settings saved", new { success = ok });
+            return ok;
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Persistence", nameof(PlayerProgressCatalog), nameof(TrySaveSettings), "Failed to save settings", ex);
             return false;
         }
     }
@@ -331,8 +347,9 @@ public static class PlayerProgressCatalog
             var json = File.ReadAllText(path);
             return JsonSerializer.Deserialize<PlayerProgress>(json, JsonOptions);
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Persistence", nameof(PlayerProgressCatalog), nameof(TryLoadFromDisk), "Failed to load player progress", ex);
             return null;
         }
     }
@@ -351,8 +368,9 @@ public static class PlayerProgressCatalog
             File.WriteAllText(path, json);
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Persistence", nameof(PlayerProgressCatalog), nameof(TrySaveToDisk), "Failed to save player progress", ex);
             return false;
         }
     }

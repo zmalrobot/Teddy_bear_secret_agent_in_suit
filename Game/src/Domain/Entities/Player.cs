@@ -5,6 +5,7 @@ using BlipBlopClone.Core.Animation;
 using BlipBlopClone.Core.Input;
 using BlipBlopClone.Domain.Factories;
 using BlipBlopClone.Domain.PowerUps;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Domain.Entities;
 
@@ -85,6 +86,14 @@ public sealed class Player : Entity
         }
 
         _state = PlayerState.Idle;
+
+        StructuredLog.Info("Player", nameof(Player), nameof(Player), "Player spawned", new
+        {
+            position = new { x = position.X, y = position.Y },
+            health = _health,
+            maxHealth = MaxHealth,
+            hasSheetClips = _hasSheetClips
+        }, Id.ToString());
     }
 
     public event Action<Bullet>? BulletFired;
@@ -108,17 +117,32 @@ public sealed class Player : Entity
 
     public void SetGrounded(bool grounded)
     {
+        if (_isGrounded != grounded)
+        {
+            StructuredLog.Debug("Player", nameof(Player), nameof(SetGrounded), "Grounded changed", new
+            {
+                from = _isGrounded,
+                to = grounded
+            }, Id.ToString());
+        }
         _isGrounded = grounded;
     }
 
     public void SetGunFireIntervalSeconds(float secondsBetweenShots)
     {
+        var original = secondsBetweenShots;
         if (secondsBetweenShots <= 0.01f)
         {
             secondsBetweenShots = DefaultFireIntervalSeconds;
         }
 
         _baseFireIntervalSeconds = MathHelper.Clamp(secondsBetweenShots, 0.05f, 2.0f);
+
+        StructuredLog.Info("Player", nameof(Player), nameof(SetGunFireIntervalSeconds), "Gun fire interval updated", new
+        {
+            requestedSeconds = original,
+            appliedSeconds = _baseFireIntervalSeconds
+        }, Id.ToString());
     }
 
     public Texture2D? HandTexture { get; set; }
@@ -391,6 +415,12 @@ public sealed class Player : Entity
         if (_input.IsFirePressed())
         {
             _fireBuffer = FireBufferWindow;
+            StructuredLog.Debug("Input", nameof(Player), nameof(HandleShooting), "Fire pressed", new
+            {
+                fireBuffer = _fireBuffer,
+                cooldown = _fireCooldown,
+                interval
+            }, Id.ToString());
         }
 
         // Also allow holding fire to repeat, but still respect cooldown.
@@ -407,6 +437,16 @@ public sealed class Player : Entity
         var spawnPosition = GetGunMuzzleWorldPosition();
         var bullet = _bulletFactory.CreatePlayerBullet(spawnPosition, direction);
         BulletFired?.Invoke(bullet);
+
+        StructuredLog.Info("Player", nameof(Player), nameof(HandleShooting), "Bullet fired", new
+        {
+            bulletId = bullet.Id.ToString(),
+            spawn = new { x = spawnPosition.X, y = spawnPosition.Y },
+            dir = new { x = direction.X, y = direction.Y },
+            damage = bullet.Damage,
+            interval,
+            rapidFireActive = _rapidFireTimer > 0f
+        }, Id.ToString());
 
         // Enter Shoot state (non-looping clip). The state machine will transition back when the clip finishes.
         if (_state != PlayerState.Dead)
@@ -449,6 +489,8 @@ public sealed class Player : Entity
             return;
         }
 
+        var before = _health;
+
         _health -= amount;
         TriggerFlash(Color.White, 0.12f);
         if (hitDirection.HasValue)
@@ -466,15 +508,36 @@ public sealed class Player : Entity
         {
             EnterDeadState();
         }
+
+        StructuredLog.Warn("Player", nameof(Player), nameof(TakeDamage), "Player took damage", new
+        {
+            amount,
+            healthBefore = before,
+            healthAfter = _health,
+            hitDirection = hitDirection.HasValue ? new { x = hitDirection.Value.X, y = hitDirection.Value.Y } : null,
+            isDead = _health <= 0
+        }, Id.ToString());
     }
 
     public void Heal(int amount)
     {
+        var before = _health;
         _health = MathHelper.Clamp(_health + amount, 0, MaxHealth);
+        StructuredLog.Info("Player", nameof(Player), nameof(Heal), "Player healed", new
+        {
+            amount,
+            healthBefore = before,
+            healthAfter = _health
+        }, Id.ToString());
     }
 
     public void Respawn(Vector2 spawnPosition)
     {
+        StructuredLog.Info("Player", nameof(Player), nameof(Respawn), "Player respawn", new
+        {
+            spawn = new { x = spawnPosition.X, y = spawnPosition.Y }
+        }, Id.ToString());
+
         Position = spawnPosition;
         Velocity = Vector2.Zero;
         _health = MaxHealth;
@@ -495,6 +558,8 @@ public sealed class Player : Entity
         {
             return;
         }
+
+        var before = _state;
 
         // In-air state has priority unless we're playing the Shoot clip.
         var airborne = !_isGrounded;
@@ -518,6 +583,17 @@ public sealed class Player : Entity
         }
 
         _state = airborne ? PlayerState.Jump : DetermineGroundState();
+
+        if (before != _state)
+        {
+            StructuredLog.Debug("Player", nameof(Player), nameof(UpdateState), "Player state transition", new
+            {
+                from = before.ToString(),
+                to = _state.ToString(),
+                isGrounded = _isGrounded,
+                velocity = new { x = Velocity.X, y = Velocity.Y }
+            }, Id.ToString());
+        }
     }
 
     private PlayerState DetermineGroundState()
@@ -709,6 +785,13 @@ public sealed class Player : Entity
 
     public void ApplyPowerUp(PowerUpType type)
     {
+        StructuredLog.Info("Player", nameof(Player), nameof(ApplyPowerUp), "PowerUp applied", new
+        {
+            type = type.ToString(),
+            health = _health,
+            rapidFireTimer = _rapidFireTimer
+        }, Id.ToString());
+
         switch (type)
         {
             case PowerUpType.Health:
@@ -721,5 +804,12 @@ public sealed class Player : Entity
                 ScoreBonusAwarded?.Invoke(500);
                 break;
         }
+
+        StructuredLog.Info("Player", nameof(Player), nameof(ApplyPowerUp), "PowerUp applied (post)", new
+        {
+            type = type.ToString(),
+            health = _health,
+            rapidFireTimer = _rapidFireTimer
+        }, Id.ToString());
     }
 }

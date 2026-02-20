@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Core.Animation;
 using BlipBlopClone.Domain.Factories;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Domain.Entities;
 
@@ -27,6 +28,13 @@ public abstract class Enemy : Entity
         PlayerPositionProvider = playerPositionProvider;
         BulletFactory = bulletFactory;
         _health = health;
+
+        StructuredLog.Info("AI", nameof(Enemy), nameof(Enemy), "Enemy spawned", new
+        {
+            enemyType = GetType().Name,
+            position = new { x = position.X, y = position.Y },
+            health = _health
+        }, Id.ToString());
     }
 
     public event Action<Bullet>? BulletFired;
@@ -186,6 +194,15 @@ public abstract class Enemy : Entity
         var spawnPosition = new Vector2(box.Center.X, box.Center.Y);
         var bullet = BulletFactory.CreateEnemyBullet(spawnPosition, direction);
         BulletFired?.Invoke(bullet);
+
+        StructuredLog.Info("AI", nameof(Enemy), nameof(EmitBullet), "Enemy fired bullet", new
+        {
+            enemyType = GetType().Name,
+            bulletId = bullet.Id.ToString(),
+            spawn = new { x = spawnPosition.X, y = spawnPosition.Y },
+            dir = new { x = direction.X, y = direction.Y },
+            damage = bullet.Damage
+        }, Id.ToString());
     }
 
     public override void TakeDamage(int amount, Vector2? hitDirection = null)
@@ -194,6 +211,8 @@ public abstract class Enemy : Entity
         {
             return;
         }
+
+        var before = _health;
 
         _health -= amount;
         TriggerFlash(Color.White, 0.08f);
@@ -218,6 +237,26 @@ public abstract class Enemy : Entity
             Velocity = Vector2.Zero;
             Animator?.Play(ClipDeath);
             Animator?.Restart();
+
+            StructuredLog.Info("AI", nameof(Enemy), nameof(TakeDamage), "Enemy defeated", new
+            {
+                enemyType = GetType().Name,
+                damage = amount,
+                healthBefore = before,
+                healthAfter = _health,
+                hitDirection = hitDirection.HasValue ? new { x = hitDirection.Value.X, y = hitDirection.Value.Y } : null
+            }, Id.ToString());
+
+            return;
         }
+
+        StructuredLog.Debug("AI", nameof(Enemy), nameof(TakeDamage), "Enemy damaged", new
+        {
+            enemyType = GetType().Name,
+            damage = amount,
+            healthBefore = before,
+            healthAfter = _health,
+            hitDirection = hitDirection.HasValue ? new { x = hitDirection.Value.X, y = hitDirection.Value.Y } : null
+        }, Id.ToString());
     }
 }

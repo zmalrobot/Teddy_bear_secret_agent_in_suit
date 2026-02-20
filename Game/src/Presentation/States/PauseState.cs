@@ -6,6 +6,8 @@ using BlipBlopClone.Presentation.UI;
 using BlipBlopClone.Core.Levels;
 using BlipBlopClone.Content;
 using BlipBlopClone.Core.Player;
+using BlipBlopClone.Services.Diagnostics;
+using System;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -47,6 +49,12 @@ public sealed class PauseState : IGameState
 
     public void OnEnter()
     {
+        StructuredLog.Info("UI", nameof(PauseState), nameof(OnEnter), "Enter PauseState", new
+        {
+            levelOrder = _level?.LevelOrder,
+            levelName = _level?.LevelName
+        });
+
         _overlayTexture = new Texture2D(_context.GraphicsDevice, 1, 1);
         _overlayTexture.SetData(new[] { new Color(0, 0, 0, 200) });
         _font = new PixelFont(_context.GraphicsDevice);
@@ -70,11 +78,17 @@ public sealed class PauseState : IGameState
         {
             _context.Settings.PlayerGun = _guns[_gunIndex].Path;
             PlayerProgressCatalog.TrySaveSettings(_context.Settings);
+
+            StructuredLog.Info("UI", nameof(PauseState), nameof(OnEnter), "Default gun selected", new
+            {
+                gunPath = _context.Settings.PlayerGun
+            });
         }
     }
 
     public void OnExit()
     {
+        StructuredLog.Info("UI", nameof(PauseState), nameof(OnExit), "Exit PauseState");
         _overlayTexture?.Dispose();
         _overlayTexture = null;
 
@@ -101,15 +115,18 @@ public sealed class PauseState : IGameState
         if (_context.InputService.IsMenuUpPressed())
         {
             _selectedIndex = (_selectedIndex - 1 + OptionCount) % OptionCount;
+            StructuredLog.Debug("UI", nameof(PauseState), nameof(Update), "Menu selection changed", new { selectedIndex = _selectedIndex, label = GetOptionLabel(_selectedIndex) });
         }
 
         if (_context.InputService.IsMenuDownPressed())
         {
             _selectedIndex = (_selectedIndex + 1) % OptionCount;
+            StructuredLog.Debug("UI", nameof(PauseState), nameof(Update), "Menu selection changed", new { selectedIndex = _selectedIndex, label = GetOptionLabel(_selectedIndex) });
         }
 
         if (_context.InputService.IsMenuSelectPressed())
         {
+            StructuredLog.Info("UI", nameof(PauseState), nameof(Update), "Menu select", new { selectedIndex = _selectedIndex, label = GetOptionLabel(_selectedIndex) });
             switch (_selectedIndex)
             {
                 case 0:
@@ -123,10 +140,19 @@ public sealed class PauseState : IGameState
                         // Save is disabled while we show the GIF/label and during cooldown.
                         if (IsSaveDisabled())
                         {
+                            StructuredLog.Warn("UI", nameof(PauseState), nameof(Update), "Save selected but disabled", new { phase = _saveFeedbackPhase.ToString() });
                             break;
                         }
 
                         var ok = LevelCatalog.TrySetCurrentLevel(_level);
+
+                        StructuredLog.Info("Persistence", nameof(PauseState), nameof(Update), "Save checkpoint", new
+                        {
+                            success = ok,
+                            levelOrder = _level?.LevelOrder,
+                            levelName = _level?.LevelName
+                        });
+
                         _pendingStatusText = ok
                             ? _context.Localization.T("pause.saved")
                             : _context.Localization.T("pause.saveFailed");
@@ -144,8 +170,11 @@ public sealed class PauseState : IGameState
                     // Remove pause, then replace gameplay with the intro menu.
                     _stateManager.Pop();
                     _stateManager.Change(new IntroMenuState(_context, _stateManager));
+
+                    StructuredLog.Info("UI", nameof(PauseState), nameof(Update), "Exit to main menu");
                     break;
                 case 4:
+                    StructuredLog.Warn("UI", nameof(PauseState), nameof(Update), "Exit game requested");
                     _context.ExitGame();
                     break;
             }
@@ -154,6 +183,7 @@ public sealed class PauseState : IGameState
         // ESC resumes (or acts as "back").
         if (_context.InputService.IsMenuBackPressed())
         {
+            StructuredLog.Info("UI", nameof(PauseState), nameof(Update), "Back/Resume", new { selectedIndex = _selectedIndex });
             _stateManager.Pop();
         }
     }
@@ -232,8 +262,9 @@ public sealed class PauseState : IGameState
 
             _saveGif = AnimatedGifTexture.LoadFromFile(_context.GraphicsDevice, gifs[0]);
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Content", nameof(PauseState), nameof(TryLoadSaveGif), "Failed to load save GIF", ex);
             _saveGif?.Dispose();
             _saveGif = null;
         }

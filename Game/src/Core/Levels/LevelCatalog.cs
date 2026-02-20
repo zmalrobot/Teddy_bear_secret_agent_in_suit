@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using BlipBlopClone.Core.Player;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Core.Levels;
 
@@ -18,8 +19,11 @@ public static class LevelCatalog
 
     public static IReadOnlyList<LevelConfig> LoadAllLevels()
     {
+        using var _ = StructuredLog.Measure("Content", nameof(LevelCatalog), nameof(LoadAllLevels), "LoadAllLevels");
         var ordered = LoadAllLevelsInternal();
         PlayerProgressCatalog.ApplyToLevels(ordered);
+
+        StructuredLog.Info("Content", nameof(LevelCatalog), nameof(LoadAllLevels), "Levels loaded", new { count = ordered.Length });
         return ordered;
     }
 
@@ -36,8 +40,9 @@ public static class LevelCatalog
         {
             files = Directory.GetFiles(levelsRoot, "*.json", SearchOption.TopDirectoryOnly);
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Content", nameof(LevelCatalog), nameof(LoadAllLevelsInternal), "Failed to enumerate levels", ex, new { levelsRoot });
             return Array.Empty<LevelConfig>();
         }
 
@@ -100,8 +105,9 @@ public static class LevelCatalog
 
             return config;
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Content", nameof(LevelCatalog), nameof(TryLoad), "Failed to load level config", ex, new { filePath });
             return null;
         }
     }
@@ -134,27 +140,46 @@ public static class LevelCatalog
         level.LevelAvaiable = value;
 
         // Persist.
-        return PlayerProgressCatalog.SaveCurrent();
+        var ok = PlayerProgressCatalog.SaveCurrent();
+        StructuredLog.Info("Persistence", nameof(LevelCatalog), nameof(TrySetLevelAvaiable), "Set level available", new
+        {
+            levelOrder = level.LevelOrder,
+            levelName = level.LevelName,
+            value,
+            success = ok
+        });
+        return ok;
     }
 
     public static bool TrySetCurrentLevel(LevelConfig? currentLevel)
     {
         var levels = LoadAllLevelsInternal();
         PlayerProgressCatalog.EnsureLoaded(levels);
-        return PlayerProgressCatalog.TrySetCurrentLevel(currentLevel);
+        var ok = PlayerProgressCatalog.TrySetCurrentLevel(currentLevel);
+        StructuredLog.Info("Persistence", nameof(LevelCatalog), nameof(TrySetCurrentLevel), "Set current level", new
+        {
+            levelOrder = currentLevel?.LevelOrder,
+            levelName = currentLevel?.LevelName,
+            success = ok
+        });
+        return ok;
     }
 
     public static bool TryClearCurrentLevel()
     {
         var levels = LoadAllLevelsInternal();
         PlayerProgressCatalog.EnsureLoaded(levels);
-        return PlayerProgressCatalog.TryClearCurrentLevel();
+        var ok = PlayerProgressCatalog.TryClearCurrentLevel();
+        StructuredLog.Info("Persistence", nameof(LevelCatalog), nameof(TryClearCurrentLevel), "Clear current level", new { success = ok });
+        return ok;
     }
 
     public static bool ResetAllProgress()
     {
         var levels = LoadAllLevelsInternal();
         PlayerProgressCatalog.EnsureLoaded(levels);
-        return PlayerProgressCatalog.ResetAllProgress(levels);
+        var ok = PlayerProgressCatalog.ResetAllProgress(levels);
+        StructuredLog.Warn("Persistence", nameof(LevelCatalog), nameof(ResetAllProgress), "Reset all progress", new { success = ok });
+        return ok;
     }
 }

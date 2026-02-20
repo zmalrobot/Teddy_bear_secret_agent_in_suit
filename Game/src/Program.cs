@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using BlipBlopClone.Core;
 using BlipBlopClone.Core.Player;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone;
 
@@ -11,17 +12,64 @@ public static class Program
     [STAThread]
     public static void Main()
     {
+        StructuredLog.Info("Lifecycle", nameof(Program), nameof(Main), "Process start", new
+        {
+            os = Environment.OSVersion.ToString(),
+            isWindows = OperatingSystem.IsWindows(),
+            processPath = Environment.ProcessPath,
+            baseDir = AppContext.BaseDirectory,
+            rendererBackend = GetCurrentRendererBackend().ToString()
+        });
+
         // Load settings early so we can honor renderer selection before creating the graphics device.
         var settings = new GameSettings();
-        _ = PlayerProgressCatalog.TryLoadSettingsInto(settings);
+        var loadedSettings = false;
+        try
+        {
+            loadedSettings = PlayerProgressCatalog.TryLoadSettingsInto(settings);
+        }
+        catch (Exception ex)
+        {
+            StructuredLog.Error("Persistence", nameof(Program), nameof(Main), "Failed to load persisted settings", ex);
+        }
+
+        StructuredLog.Info("Lifecycle", nameof(Program), nameof(Main), "Settings loaded", new
+        {
+            success = loadedSettings,
+            preferredRenderer = settings.Renderer.ToString(),
+            preferredAdapterIndex = settings.PreferredAdapterIndex,
+            locale = settings.Locale,
+            vsync = settings.VSync,
+            maxFramerate = settings.MaxFramerate,
+            audioEnabled = settings.AudioEnabled
+        });
 
         if (TryRelaunchForPreferredRenderer(settings.Renderer))
         {
+            StructuredLog.Info("Lifecycle", nameof(Program), nameof(Main), "Relaunching for preferred renderer", new
+            {
+                preferred = settings.Renderer.ToString(),
+                current = GetCurrentRendererBackend().ToString()
+            });
             return;
         }
 
-        using var game = new Game1();
-        game.Run();
+        try
+        {
+            using var game = new Game1();
+            StructuredLog.Info("Lifecycle", nameof(Program), nameof(Main), "Game.Run start");
+            game.Run();
+            StructuredLog.Info("Lifecycle", nameof(Program), nameof(Main), "Game.Run end");
+        }
+        catch (Exception ex)
+        {
+            StructuredLog.Error("Lifecycle", nameof(Program), nameof(Main), "Unhandled exception from game loop", ex);
+            throw;
+        }
+        finally
+        {
+            StructuredLog.Shutdown();
+        }
     }
 
     private static bool TryRelaunchForPreferredRenderer(RendererBackend preferred)
@@ -41,6 +89,12 @@ public static class Program
         // DirectX build is only supported on Windows.
         if (preferred == RendererBackend.DirectX && !OperatingSystem.IsWindows())
         {
+            StructuredLog.Warn("Lifecycle", nameof(Program), nameof(TryRelaunchForPreferredRenderer), "Preferred renderer unsupported on current OS", new
+            {
+                preferred = preferred.ToString(),
+                current = current.ToString(),
+                isWindows = OperatingSystem.IsWindows()
+            });
             return false;
         }
 
@@ -87,6 +141,12 @@ public static class Program
 
         if (!File.Exists(candidate))
         {
+            StructuredLog.Warn("Lifecycle", nameof(Program), nameof(TryRelaunchForPreferredRenderer), "Preferred renderer executable not found", new
+            {
+                preferred = preferred.ToString(),
+                current = current.ToString(),
+                candidate
+            });
             return false;
         }
 
@@ -100,8 +160,14 @@ public static class Program
             });
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Lifecycle", nameof(Program), nameof(TryRelaunchForPreferredRenderer), "Failed to relaunch for preferred renderer", ex, new
+            {
+                preferred = preferred.ToString(),
+                current = current.ToString(),
+                candidate
+            });
             return false;
         }
     }

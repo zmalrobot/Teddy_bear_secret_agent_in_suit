@@ -9,6 +9,7 @@ using BlipBlopClone.Domain.Entities;
 using BlipBlopClone.Domain.Particles;
 using BlipBlopClone.Domain.PowerUps;
 using BlipBlopClone.Domain.Systems;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Domain;
 
@@ -59,10 +60,25 @@ public sealed class GameWorld
     public void SetWorldBounds(Rectangle? worldBounds)
     {
         _worldBounds = worldBounds;
+
+        StructuredLog.Info("Gameplay", nameof(GameWorld), nameof(SetWorldBounds), "World bounds set", new
+        {
+            hasBounds = worldBounds.HasValue,
+            bounds = worldBounds.HasValue ? new { x = worldBounds.Value.X, y = worldBounds.Value.Y, w = worldBounds.Value.Width, h = worldBounds.Value.Height } : null
+        });
     }
 
     public void LoadLevel(Player player, IEnumerable<Enemy>? bootstrapEnemies = null, IReadOnlyList<Rectangle>? staticColliders = null)
     {
+        var bootstrapCount = bootstrapEnemies is ICollection<Enemy> c ? c.Count : (bootstrapEnemies?.Count() ?? 0);
+        StructuredLog.Info("Gameplay", nameof(GameWorld), nameof(LoadLevel), "Load level into world", new
+        {
+            playerId = player.Id.ToString(),
+            playerPosition = new { x = player.Position.X, y = player.Position.Y },
+            bootstrapEnemies = bootstrapCount,
+            staticColliders = staticColliders?.Count ?? 0
+        }, player.Id.ToString());
+
         _entities.Clear();
         _enemies.Clear();
         _bullets.Clear();
@@ -115,6 +131,12 @@ public sealed class GameWorld
 
     public void Update(GameTime gameTime)
     {
+        if (Player is null)
+        {
+            StructuredLog.Warn("Gameplay", nameof(GameWorld), nameof(Update), "Update called before Player was initialized");
+            return;
+        }
+
         if (_hitPause.Consume(gameTime))
         {
             _particleSystem.Update(gameTime);
@@ -146,6 +168,20 @@ public sealed class GameWorld
 
         _particleSystem.Update(gameTime);
         Cleanup();
+
+        if (StructuredLog.ShouldLogEveryNFrames("Gameplay.World.Counters", 120))
+        {
+            StructuredLog.Debug("Gameplay", nameof(GameWorld), nameof(Update), "World counters", new
+            {
+                entities = _entities.Count,
+                activeEnemies = ActiveEnemyCount,
+                bullets = _bullets.Count,
+                powerUps = _powerUps.Count,
+                currentWave = _waveManager.CurrentWave,
+                remainingWaves = _waveManager.RemainingWaves,
+                waveCountdown = _waveManager.GetCountdown()
+            }, Player?.Id.ToString());
+        }
     }
 
     public void Draw(SpriteBatch spriteBatch)
@@ -194,6 +230,15 @@ public sealed class GameWorld
         var points = ScoreForEnemy(enemy);
         ScoreAwarded?.Invoke(points);
         EnemyDefeated?.Invoke(enemy.Position);
+
+        StructuredLog.Info("Gameplay", nameof(GameWorld), nameof(HandleEnemyKilled), "Enemy killed; score awarded", new
+        {
+            enemyId = enemy.Id.ToString(),
+            enemyType = enemy.GetType().Name,
+            points,
+            position = new { x = enemy.Position.X, y = enemy.Position.Y }
+        }, Player?.Id.ToString());
+
         _particleSystem.SpawnBurst(enemy.Position, Color.OrangeRed, 18);
         _hitPause.Trigger(0.07f);
     }
@@ -202,18 +247,45 @@ public sealed class GameWorld
     {
         _particleSystem.SpawnImpact(enemy.Position, Color.Yellow);
         EnemyDamaged?.Invoke(enemy.Position);
+
+        StructuredLog.Debug("Gameplay", nameof(GameWorld), nameof(HandleEnemyDamaged), "Enemy damaged", new
+        {
+            enemyId = enemy.Id.ToString(),
+            enemyType = enemy.GetType().Name,
+            position = new { x = enemy.Position.X, y = enemy.Position.Y },
+            dir = new { x = direction.X, y = direction.Y }
+        }, Player?.Id.ToString());
+
         _hitPause.Trigger(0.035f);
     }
 
     private void HandlePlayerHit(Vector2 direction)
     {
         PlayerDamaged?.Invoke(direction);
+
+        StructuredLog.Warn("Gameplay", nameof(GameWorld), nameof(HandlePlayerHit), "Player damaged", new
+        {
+            playerId = Player.Id.ToString(),
+            position = new { x = Player.Position.X, y = Player.Position.Y },
+            dir = new { x = direction.X, y = direction.Y },
+            health = Player.Health,
+            maxHealth = Player.MaxHitPoints
+        }, Player.Id.ToString());
+
         _particleSystem.SpawnBurst(Player.Position, Color.Red, 8);
         _hitPause.Trigger(0.1f);
     }
 
     private void HandlePowerUpCollected(PowerUp powerUp)
     {
+        StructuredLog.Info("Gameplay", nameof(GameWorld), nameof(HandlePowerUpCollected), "PowerUp collected; applying", new
+        {
+            powerUpId = powerUp.Id.ToString(),
+            type = powerUp.Type.ToString(),
+            position = new { x = powerUp.Position.X, y = powerUp.Position.Y },
+            playerId = Player.Id.ToString()
+        }, Player.Id.ToString());
+
         Player.ApplyPowerUp(powerUp.Type);
         PowerUpApplied?.Invoke(powerUp.Type);
         _particleSystem.SpawnBurst(powerUp.Position, Color.LightGreen, 10);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Core.Localization;
 
@@ -13,18 +14,28 @@ public sealed class LocalizationService
 
     public void LoadStartup()
     {
+        using var _ = StructuredLog.Measure("Localization", nameof(LocalizationService), nameof(LoadStartup), "LoadStartup", new { currentLocale = Locale });
         var t = TranslationCatalog.LoadStartupTranslation();
         if (t == null)
         {
             _strings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             Locale = "en_EN";
             LanguageName = "English";
+            StructuredLog.Warn("Localization", nameof(LocalizationService), nameof(LoadStartup), "No startup translation found; using defaults", new { locale = Locale, languageName = LanguageName });
             return;
         }
 
         Locale = string.IsNullOrWhiteSpace(t.Locale) ? "en_EN" : t.Locale;
         LanguageName = string.IsNullOrWhiteSpace(t.LanguageName) ? Locale : t.LanguageName;
         _strings = new Dictionary<string, string>(t.Strings ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
+
+        StructuredLog.Info("Localization", nameof(LocalizationService), nameof(LoadStartup), "Startup translation loaded", new
+        {
+            locale = Locale,
+            languageName = LanguageName,
+            stringCount = _strings.Count,
+            source = t.SourceFilePath
+        });
     }
 
     public IReadOnlyList<TranslationFile> GetLanguagesOrderedByName()
@@ -34,8 +45,10 @@ public sealed class LocalizationService
 
     public bool TrySetLanguage(string locale)
     {
+        StructuredLog.Info("Localization", nameof(LocalizationService), nameof(TrySetLanguage), "Set language requested", new { locale });
         var ok = TranslationCatalog.TrySetCurrentLanguage(locale);
         LoadStartup();
+        StructuredLog.Info("Localization", nameof(LocalizationService), nameof(TrySetLanguage), "Set language result", new { locale, success = ok, current = Locale });
         return ok;
     }
 
@@ -58,8 +71,9 @@ public sealed class LocalizationService
         {
             return string.Format(format, args);
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Localization", nameof(LocalizationService), nameof(F), "String format failed", ex, new { key, format, argCount = args?.Length ?? 0 });
             return format;
         }
     }

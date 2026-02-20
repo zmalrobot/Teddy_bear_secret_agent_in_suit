@@ -18,6 +18,7 @@ using BlipBlopClone.Domain.PowerUps;
 using BlipBlopClone.Domain.Systems;
 using BlipBlopClone.Presentation.UI;
 using BlipBlopClone.Core.Player;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -94,12 +95,28 @@ public sealed class PlayingState : IGameState
 
     public void OnEnter()
     {
+        StructuredLog.SetScene(nameof(PlayingState), _level?.LevelName ?? _level?.LevelName);
+        using var _ = StructuredLog.Measure("State", nameof(PlayingState), nameof(OnEnter), "OnEnter", new
+        {
+            levelOrder = _level?.LevelOrder,
+            levelName = _level?.LevelName,
+            levelBackground = _level?.LevelBackground
+        });
+
         _score = 0;
         // Lives are shared across all levels and persisted.
         _lives = Math.Clamp(PlayerProgressCatalog.Current.Lives, 0, 99);
         _isGameOver = false;
         _enemiesKilled = 0;
         _enemiesRequired = GetEnemyKillRequirement(_level);
+
+        StructuredLog.Info("Gameplay", nameof(PlayingState), nameof(OnEnter), "Level start", new
+        {
+            levelOrder = _level?.LevelOrder,
+            levelName = _level?.LevelName,
+            enemiesRequired = _enemiesRequired,
+            lives = _lives
+        });
 
         TryPlayLevelMusic();
 
@@ -148,6 +165,14 @@ public sealed class PlayingState : IGameState
         _world.LoadLevel(_player, staticColliders: _levelSolidColliders);
 
         _context.Camera.ClampToWorldBounds(_levelWorldBounds);
+
+        StructuredLog.Info("Gameplay", nameof(PlayingState), nameof(OnEnter), "Level ready", new
+        {
+            playerId = _player.Id.ToString(),
+            spawn = new { x = _spawnPoint.X, y = _spawnPoint.Y },
+            worldBounds = new { x = _levelWorldBounds.X, y = _levelWorldBounds.Y, w = _levelWorldBounds.Width, h = _levelWorldBounds.Height },
+            staticColliders = _levelSolidColliders.Count
+        }, _player.Id.ToString());
     }
 
     private static Vector2 ResolvePlayerSpawnPoint(LevelConfig? level, float floorY)
@@ -169,6 +194,16 @@ public sealed class PlayingState : IGameState
 
     public void OnExit()
     {
+        StructuredLog.Info("State", nameof(PlayingState), nameof(OnExit), "Exit PlayingState", new
+        {
+            levelOrder = _level?.LevelOrder,
+            levelName = _level?.LevelName,
+            score = _score,
+            lives = _lives,
+            enemiesKilled = _enemiesKilled,
+            enemiesRequired = _enemiesRequired
+        }, _player?.Id.ToString());
+
         // Reset zoom so other states (menus) behave normally.
         _context.Camera.SetZoom(1f);
 
@@ -214,6 +249,18 @@ public sealed class PlayingState : IGameState
         if (_world == null || _isGameOver)
         {
             return;
+        }
+
+        if (StructuredLog.ShouldLogEveryNFrames("Gameplay.PlayingState.Update", 180))
+        {
+            StructuredLog.Debug("Gameplay", nameof(PlayingState), nameof(Update), "Update tick", new
+            {
+                dtMs = gameTime.ElapsedGameTime.TotalMilliseconds,
+                score = _score,
+                lives = _lives,
+                enemiesKilled = _enemiesKilled,
+                enemiesRequired = _enemiesRequired
+            }, _world.Player.Id.ToString());
         }
 
         ApplyPlayerEquipmentIfNeeded();
@@ -371,10 +418,19 @@ public sealed class PlayingState : IGameState
             return;
         }
 
+        var livesBefore = _lives;
+
         _lives--;
         PlayerProgressCatalog.TrySetLives(_lives);
         if (_lives > 0)
         {
+            StructuredLog.Warn("Gameplay", nameof(PlayingState), nameof(HandlePlayerDeath), "Player died; respawning", new
+            {
+                livesBefore,
+                livesAfter = _lives,
+                spawn = new { x = _spawnPoint.X, y = _spawnPoint.Y }
+            }, _world.Player.Id.ToString());
+
             _world.Player.Respawn(_spawnPoint);
             _context.Camera.Shake(6f, 0.2f);
             _hitPause?.Reset();
@@ -382,6 +438,16 @@ public sealed class PlayingState : IGameState
         else
         {
             _isGameOver = true;
+
+            StructuredLog.Warn("Gameplay", nameof(PlayingState), nameof(HandlePlayerDeath), "Game over", new
+            {
+                livesBefore,
+                livesAfter = _lives,
+                score = _score,
+                levelOrder = _level?.LevelOrder,
+                levelName = _level?.LevelName
+            }, _world.Player.Id.ToString());
+
             // When lives end, reset all progress and clear current level.
             LevelCatalog.ResetAllProgress();
             LevelCatalog.TryClearCurrentLevel();
@@ -396,13 +462,28 @@ public sealed class PlayingState : IGameState
 
     private void OnScoreAwarded(int points)
     {
+        var before = _score;
         _score += points;
+
+        StructuredLog.Info("Gameplay", nameof(PlayingState), nameof(OnScoreAwarded), "Score awarded", new
+        {
+            points,
+            scoreBefore = before,
+            scoreAfter = _score
+        }, _player?.Id.ToString());
     }
 
     private void OnEnemyDefeated(Vector2 position)
     {
         _context.SoundManager.PlaySoundEffect("enemy_down");
         _context.Camera.Shake(8f, 0.2f);
+
+        StructuredLog.Info("Gameplay", nameof(PlayingState), nameof(OnEnemyDefeated), "Enemy defeated event", new
+        {
+            position = new { x = position.X, y = position.Y },
+            enemiesKilled = _enemiesKilled,
+            enemiesRequired = _enemiesRequired
+        }, _player?.Id.ToString());
 
         if (_enemiesRequired > 0)
         {
@@ -423,16 +504,35 @@ public sealed class PlayingState : IGameState
     {
         _context.SoundManager.PlaySoundEffect("player_hit");
         _context.Camera.Shake(6f, 0.18f);
+
+        StructuredLog.Warn("Gameplay", nameof(PlayingState), nameof(OnPlayerDamaged), "Player damaged event", new
+        {
+            dir = new { x = direction.X, y = direction.Y },
+            health = _player?.Health,
+            maxHealth = _player?.MaxHitPoints
+        }, _player?.Id.ToString());
     }
 
     private void OnPowerUpApplied(PowerUpType type)
     {
         _context.SoundManager.PlaySoundEffect("power_up");
+
+        StructuredLog.Info("Gameplay", nameof(PlayingState), nameof(OnPowerUpApplied), "PowerUp applied event", new
+        {
+            type = type.ToString(),
+            health = _player?.Health,
+            score = _score
+        }, _player?.Id.ToString());
     }
 
     private void OnPlayerBulletFired(Bullet bullet)
     {
         _context.SoundManager.PlaySoundEffect("player_shoot");
+
+        if (StructuredLog.ShouldLogEveryNFrames("Audio.PlayerShoot", 10))
+        {
+            StructuredLog.Debug("Audio", nameof(PlayingState), nameof(OnPlayerBulletFired), "Player shoot SFX", new { bulletId = bullet.Id.ToString() }, _player?.Id.ToString());
+        }
     }
 
     private void CreateRuntimeTextures()
@@ -455,8 +555,12 @@ public sealed class PlayingState : IGameState
                 }
             }
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Content", nameof(PlayingState), nameof(CreateRuntimeTextures), "Failed to load/build player spritesheet; falling back to procedural", ex, new
+            {
+                selectedCharacter = _context.Settings.PlayerCharacter.ToString()
+            });
             _playerTexture?.Dispose();
             _playerTexture = null;
         }
@@ -586,8 +690,9 @@ public sealed class PlayingState : IGameState
                 tex = Texture2D.FromStream(_context.GraphicsDevice, stream);
                 _levelPlacedTextureCache[textureAbs] = tex;
             }
-            catch
+            catch (Exception ex)
             {
+                StructuredLog.Error("Content", nameof(PlayingState), nameof(TryBuildPlacedVisual), "Failed to load placed visual texture", ex, new { textureAbs });
                 return false;
             }
         }
@@ -628,8 +733,9 @@ public sealed class PlayingState : IGameState
             {
                 return Path.GetFileNameWithoutExtension(level.SourceFilePath);
             }
-            catch
+            catch (Exception ex)
             {
+                StructuredLog.Error("Content", nameof(PlayingState), nameof(TryGetLevelKey), "Failed to compute level key from SourceFilePath", ex, new { level.SourceFilePath });
                 return null;
             }
         }
@@ -744,8 +850,9 @@ public sealed class PlayingState : IGameState
             using var stream = File.OpenRead(tilePath);
             _floorTileTexture = Texture2D.FromStream(_context.GraphicsDevice, stream);
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Content", nameof(PlayingState), nameof(BuildFloor), "Failed to load floor tile texture", ex, new { tilePath });
             _floorTileTexture?.Dispose();
             _floorTileTexture = null;
         }
@@ -781,8 +888,9 @@ public sealed class PlayingState : IGameState
         {
             files = Directory.GetFiles(tilesDir, "*.png", SearchOption.TopDirectoryOnly);
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Content", nameof(PlayingState), nameof(TryPickFloorTilePath), "Failed to enumerate floor tile candidates", ex, new { tilesDir });
             return null;
         }
 
@@ -1125,6 +1233,16 @@ public sealed class PlayingState : IGameState
             return;
         }
 
+        StructuredLog.Info("Gameplay", nameof(PlayingState), nameof(CompleteLevel), "Level complete", new
+        {
+            levelOrder = _level?.LevelOrder,
+            levelName = _level?.LevelName,
+            score = _score,
+            lives = _lives,
+            enemiesKilled = _enemiesKilled,
+            enemiesRequired = _enemiesRequired
+        }, _world.Player.Id.ToString());
+
         // Unlock the next level (if any) and set it as the new current "Continue" target.
         var levels = LevelCatalog.LoadAllLevels();
         LevelConfig? next = null;
@@ -1137,15 +1255,28 @@ public sealed class PlayingState : IGameState
         {
             LevelCatalog.TrySetLevelAvaiable(next, true);
             LevelCatalog.TrySetCurrentLevel(next);
+
+            StructuredLog.Info("Persistence", nameof(PlayingState), nameof(CompleteLevel), "Next level unlocked and set current", new
+            {
+                nextOrder = next.LevelOrder,
+                nextName = next.LevelName
+            }, _world.Player.Id.ToString());
         }
         else
         {
             // No next level: clear current so Continue doesn't point to a non-existent progression.
             LevelCatalog.TryClearCurrentLevel();
+
+            StructuredLog.Info("Persistence", nameof(PlayingState), nameof(CompleteLevel), "No next level; cleared current", new
+            {
+                levelOrder = _level?.LevelOrder,
+                levelName = _level?.LevelName
+            }, _world.Player.Id.ToString());
         }
 
         // Stop level music and return to level select.
         _context.SoundManager.StopSong();
+        StructuredLog.Info("UI", nameof(PlayingState), nameof(CompleteLevel), "Transition to LevelSelectState", null, _world.Player.Id.ToString());
         _stateManager.Change(new LevelSelectState(_context, _stateManager));
     }
 

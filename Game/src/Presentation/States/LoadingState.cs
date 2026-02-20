@@ -6,6 +6,7 @@ using BlipBlopClone.Presentation.UI;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Content;
+using BlipBlopClone.Services.Diagnostics;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -30,6 +31,7 @@ public sealed class LoadingState : IGameState
 
     public void OnEnter()
     {
+        StructuredLog.Info("State", nameof(LoadingState), nameof(OnEnter), "Enter LoadingState");
         _elapsed = 0;
         _font = new PixelFont(_context.GraphicsDevice);
 
@@ -67,17 +69,24 @@ public sealed class LoadingState : IGameState
             try
             {
                 _gif = AnimatedGifTexture.LoadFromFile(_context.GraphicsDevice, gifPath);
+                StructuredLog.Info("Content", nameof(LoadingState), nameof(OnEnter), "Loading GIF loaded", new { gifPath });
             }
-            catch
+            catch (Exception ex)
             {
+                StructuredLog.Error("Content", nameof(LoadingState), nameof(OnEnter), "Failed to load loading GIF", ex, new { gifPath });
                 _gif?.Dispose();
                 _gif = null;
             }
+        }
+        else
+        {
+            StructuredLog.Debug("Content", nameof(LoadingState), nameof(OnEnter), "No loading GIF found");
         }
     }
 
     public void OnExit()
     {
+        StructuredLog.Info("State", nameof(LoadingState), nameof(OnExit), "Exit LoadingState");
         _background?.Dispose();
         _background = null;
 
@@ -99,6 +108,7 @@ public sealed class LoadingState : IGameState
 
         if (_elapsed >= MinDisplaySeconds)
         {
+            StructuredLog.Info("State", nameof(LoadingState), nameof(Update), "Transition to IntroMenuState", new { elapsedSeconds = _elapsed });
             _stateManager.Change(new IntroMenuState(_context, _stateManager));
         }
     }
@@ -196,8 +206,9 @@ public sealed class LoadingState : IGameState
             var files = Directory.GetFiles(dir, "*.gif", SearchOption.TopDirectoryOnly);
             return files.Length > 0 ? files[0] : null;
         }
-        catch
+        catch (Exception ex)
         {
+            StructuredLog.Error("Content", nameof(LoadingState), nameof(TryFindGifPath), "Failed to find loading GIF", ex);
             return null;
         }
     }

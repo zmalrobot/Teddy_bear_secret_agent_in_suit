@@ -12,6 +12,10 @@ using BlipBlopClone.Services.Audio;
 using BlipBlopClone.Core.Localization;
 using BlipBlopClone.Core.Levels;
 using BlipBlopClone.Core.Player;
+using BlipBlopClone.Services.Diagnostics;
+using System;
+using System.Diagnostics;
+using System.Threading;
 
 namespace BlipBlopClone;
 
@@ -35,13 +39,23 @@ public class Game1 : Game
     private int _fps;
     private int _appliedMaxFramerate;
     private string? _rendererRuntimeLabel;
+    private long _frameCounter;
 
     public Game1()
     {
+        StructuredLog.Info("Lifecycle", nameof(Game1), nameof(Game1), "Game1 ctor start");
+
         _settings = new GameSettings();
 
         // Load persisted settings as early as possible (affects adapter selection and startup defaults).
-        _ = PlayerProgressCatalog.TryLoadSettingsInto(_settings);
+        try
+        {
+            _ = PlayerProgressCatalog.TryLoadSettingsInto(_settings);
+        }
+        catch (Exception ex)
+        {
+            StructuredLog.Error("Persistence", nameof(Game1), nameof(Game1), "Failed to load persisted settings", ex);
+        }
 
         _appliedMaxFramerate = int.MinValue;
         ApplyMaxFramerateIfNeeded();
@@ -78,34 +92,91 @@ public class Game1 : Game
         _animationSystem = new AnimationSystem();
         _soundManager = new SoundManager();
         _localization = new LocalizationService();
-        _localization.LoadStartup();
+
+        try
+        {
+            _localization.LoadStartup();
+        }
+        catch (Exception ex)
+        {
+            StructuredLog.Error("Localization", nameof(Game1), nameof(Game1), "LoadStartup failed", ex);
+        }
+
+        StructuredLog.Info("Lifecycle", nameof(Game1), nameof(Game1), "Game1 ctor end", new
+        {
+            rendererBackend = Program.GetCurrentRendererBackend().ToString(),
+            preferredAdapterIndex = _settings.PreferredAdapterIndex,
+            resolution = new { x = _settings.Resolution.X, y = _settings.Resolution.Y },
+            windowMode = _settings.WindowMode.ToString(),
+            vsync = _settings.VSync,
+            maxFramerate = _settings.MaxFramerate,
+            locale = _settings.Locale,
+            audioEnabled = _settings.AudioEnabled,
+            masterVolume = _settings.MasterVolume,
+            musicVolume = _settings.MusicVolume
+        });
     }
 
     protected override void Initialize()
     {
+        using var initTiming = StructuredLog.Measure("Lifecycle", nameof(Game1), nameof(Initialize), "Initialize");
         base.Initialize();
         Window.Title = _localization.T("game.title");
         _camera = new Camera2D(GraphicsDevice.Viewport);
+
+        StructuredLog.Info("Lifecycle", nameof(Game1), nameof(Initialize), "Initialize complete", new
+        {
+            title = Window.Title,
+            viewport = new { w = GraphicsDevice.Viewport.Width, h = GraphicsDevice.Viewport.Height }
+        });
     }
 
     protected override void LoadContent()
     {
+        using var loadContentTiming = StructuredLog.Measure("Lifecycle", nameof(Game1), nameof(LoadContent), "LoadContent");
+
         _spriteBatch = new SpriteBatch(GraphicsDevice);
         _debugFont = new PixelFont(GraphicsDevice);
         _camera ??= new Camera2D(GraphicsDevice.Viewport);
 
-        _localization.LoadStartup();
+        try
+        {
+            _localization.LoadStartup();
+        }
+        catch (Exception ex)
+        {
+            StructuredLog.Error("Localization", nameof(Game1), nameof(LoadContent), "LoadStartup failed", ex);
+        }
 
         // If a locale was persisted in player.json, apply it now.
         if (!string.IsNullOrWhiteSpace(_settings.Locale) && !_settings.Locale.Equals(_localization.Locale, System.StringComparison.OrdinalIgnoreCase))
         {
-            _localization.TrySetLanguage(_settings.Locale);
+            var desired = _settings.Locale;
+            var applied = false;
+            try
+            {
+                applied = _localization.TrySetLanguage(desired);
+            }
+            catch (Exception ex)
+            {
+                StructuredLog.Error("Localization", nameof(Game1), nameof(LoadContent), "TrySetLanguage threw", ex, new { desired });
+            }
+
+            StructuredLog.Info("Localization", nameof(Game1), nameof(LoadContent), "Apply persisted locale", new
+            {
+                desired,
+                applied,
+                current = _localization.Locale
+            });
         }
 
         Window.Title = _localization.T("game.title");
 
         // Ensure player progress is loaded/created before any state relies on it.
-        _ = LevelCatalog.LoadAllLevels();
+        using (var loadLevelsTiming = StructuredLog.Measure("Content", nameof(Game1), nameof(LoadContent), "LoadAllLevels"))
+        {
+            _ = LevelCatalog.LoadAllLevels();
+        }
 
         // Apply persisted video settings.
         _graphics.PreferredBackBufferWidth = _settings.Resolution.X;
@@ -119,10 +190,23 @@ public class Game1 : Game
         _soundManager.Enabled = _settings.AudioEnabled;
         _context = new GameContext(Content, _graphics, GraphicsDevice, Window, _spriteBatch, _inputService, _camera, _collisionSystem, _animationSystem, _soundManager, _localization, Exit, _settings);
         _stateManager.Push(new LoadingState(_context, _stateManager));
+
+        StructuredLog.Info("Lifecycle", nameof(Game1), nameof(LoadContent), "LoadContent complete", new
+        {
+            resolution = new { w = _graphics.PreferredBackBufferWidth, h = _graphics.PreferredBackBufferHeight },
+            fullscreen = _graphics.IsFullScreen,
+            borderless = Window.IsBorderless,
+            vsync = _graphics.SynchronizeWithVerticalRetrace,
+            audioEnabled = _soundManager.Enabled,
+            locale = _localization.Locale
+        });
     }
 
     protected override void Update(GameTime gameTime)
     {
+        StructuredLog.SetFrame(Interlocked.Increment(ref _frameCounter));
+
+        var updateSw = Stopwatch.StartNew();
         _inputService.Update();
 
         // Ensure camera uses the active viewport (resolution/window-mode can change at runtime).
@@ -140,11 +224,39 @@ public class Game1 : Game
         {
             if (_stateManager.Peek() is PlayingState playing)
             {
+                StructuredLog.Info("UI", nameof(Game1), nameof(Update), "Pause pressed; pushing PauseState", new
+                {
+                    level = playing.Level?.LevelName
+                });
                 _stateManager.Push(new PauseState(_context!, _stateManager, playing.Level));
             }
         }
 
-        _stateManager.Update(gameTime);
+        try
+        {
+            _stateManager.Update(gameTime);
+        }
+        catch (Exception ex)
+        {
+            StructuredLog.Error("Lifecycle", nameof(Game1), nameof(Update), "Unhandled exception during state update", ex, new
+            {
+                state = _stateManager.Peek()?.GetType().Name,
+                elapsedMs = gameTime.ElapsedGameTime.TotalMilliseconds
+            });
+            throw;
+        }
+
+        updateSw.Stop();
+        if (StructuredLog.ShouldLogEveryNFrames("Perf.Frame.Update", 60))
+        {
+            StructuredLog.Debug("Perf", nameof(Game1), nameof(Update), "Frame update timing", new
+            {
+                elapsedMs = updateSw.Elapsed.TotalMilliseconds,
+                dtMs = gameTime.ElapsedGameTime.TotalMilliseconds,
+                state = _stateManager.Peek()?.GetType().Name
+            });
+        }
+
         base.Update(gameTime);
     }
 
@@ -173,8 +285,20 @@ public class Game1 : Game
 
     protected override void Draw(GameTime gameTime)
     {
+        var drawSw = Stopwatch.StartNew();
         GraphicsDevice.Clear(Color.Black);
-        _stateManager.Draw(gameTime);
+        try
+        {
+            _stateManager.Draw(gameTime);
+        }
+        catch (Exception ex)
+        {
+            StructuredLog.Error("Lifecycle", nameof(Game1), nameof(Draw), "Unhandled exception during state draw", ex, new
+            {
+                state = _stateManager.Peek()?.GetType().Name
+            });
+            throw;
+        }
 
         if (_context?.Settings.ShowFps == true && _debugFont != null && _spriteBatch != null)
         {
@@ -198,6 +322,16 @@ public class Game1 : Game
         }
 
         base.Draw(gameTime);
+
+        drawSw.Stop();
+        if (StructuredLog.ShouldLogEveryNFrames("Perf.Frame.Draw", 60))
+        {
+            StructuredLog.Debug("Perf", nameof(Game1), nameof(Draw), "Frame draw timing", new
+            {
+                elapsedMs = drawSw.Elapsed.TotalMilliseconds,
+                state = _stateManager.Peek()?.GetType().Name
+            });
+        }
     }
 
     private string DetectRendererRuntimeLabel()
@@ -244,8 +378,12 @@ public class Game1 : Game
 
     protected override void UnloadContent()
     {
+        StructuredLog.Info("Lifecycle", nameof(Game1), nameof(UnloadContent), "UnloadContent start");
         _debugFont?.Dispose();
         _debugFont = null;
         base.UnloadContent();
+
+        StructuredLog.Info("Lifecycle", nameof(Game1), nameof(UnloadContent), "UnloadContent end");
+        StructuredLog.Shutdown();
     }
 }
