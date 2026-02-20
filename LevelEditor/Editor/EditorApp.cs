@@ -173,17 +173,11 @@ public sealed class EditorApp : IDisposable
 
         // MonoGame scissor state can behave like it's captured at Begin(),
         // so we use separate passes with the scissor rectangle set BEFORE Begin().
+        // Order matters: draw canvas FIRST, then panels on top, then top bar last (dropdown overlay).
         var rasterizer = new RasterizerState { ScissorTestEnable = true };
         var full = new Rectangle(0, 0, w, h);
 
-        // Pass 1: panels
-        _gd.ScissorRectangle = full;
-        sb.Begin(samplerState: SamplerState.PointClamp, rasterizerState: rasterizer);
-        DrawLeftPanel(sb, ui, leftPanel);
-        DrawRightPanel(sb, ui, rightPanel);
-        sb.End();
-
-        // Pass 2: canvas (clipped)
+        // Pass 1: canvas (clipped)
         if (canvas.Width > 0 && canvas.Height > 0)
         {
             _gd.ScissorRectangle = canvas;
@@ -191,6 +185,13 @@ public sealed class EditorApp : IDisposable
             DrawCanvas(sb, ui, canvas);
             sb.End();
         }
+
+        // Pass 2: panels (on top of canvas)
+        _gd.ScissorRectangle = full;
+        sb.Begin(samplerState: SamplerState.PointClamp, rasterizerState: rasterizer);
+        DrawLeftPanel(sb, ui, leftPanel);
+        DrawRightPanel(sb, ui, rightPanel);
+        sb.End();
 
         // Pass 3: top bar + toast (drawn last so dropdown overlays everything)
         _gd.ScissorRectangle = full;
