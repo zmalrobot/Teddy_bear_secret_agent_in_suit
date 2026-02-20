@@ -21,6 +21,7 @@ public sealed class GameWorld
     private readonly List<Enemy> _enemies = new();
     private readonly List<Bullet> _bullets = new();
     private readonly List<PowerUp> _powerUps = new();
+    private readonly List<Rectangle> _staticColliders = new();
     private readonly CollisionSystem _collisionSystem;
     private readonly AnimationSystem _animationSystem;
     private readonly WaveManager _waveManager;
@@ -54,12 +55,18 @@ public sealed class GameWorld
     public WaveManager WaveManager => _waveManager;
     public HitPauseController HitPause => _hitPause;
 
-    public void LoadLevel(Player player, IEnumerable<Enemy>? bootstrapEnemies = null)
+    public void LoadLevel(Player player, IEnumerable<Enemy>? bootstrapEnemies = null, IReadOnlyList<Rectangle>? staticColliders = null)
     {
         _entities.Clear();
         _enemies.Clear();
         _bullets.Clear();
         _powerUps.Clear();
+        _staticColliders.Clear();
+
+        if (staticColliders != null && staticColliders.Count > 0)
+        {
+            _staticColliders.AddRange(staticColliders);
+        }
 
         AddEntity(player);
         Player = player;
@@ -121,6 +128,7 @@ public sealed class GameWorld
             _enemies,
             _bullets,
             _powerUps,
+            _staticColliders,
             HandleEnemyKilled,
             HandleEnemyDamaged,
             HandlePlayerHit,

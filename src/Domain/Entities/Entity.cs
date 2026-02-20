@@ -72,6 +72,16 @@ public abstract class Entity
         // Default entities ignore damage; override in damageable actors.
     }
 
+    public void SetPosition(Vector2 position)
+    {
+        Position = position;
+    }
+
+    public void SetVelocity(Vector2 velocity)
+    {
+        Velocity = velocity;
+    }
+
     public void Deactivate()
     {
         IsActive = false;

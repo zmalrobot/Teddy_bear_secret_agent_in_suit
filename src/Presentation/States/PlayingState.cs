@@ -27,6 +27,18 @@ public sealed class PlayingState : IGameState
     private const float EnemyRenderScale = 4f;
     private const int SpriteFrameSize = 32;
 
+    private sealed class LevelPlacedVisual
+    {
+        public LevelPlacedVisual(Texture2D texture, Rectangle destination)
+        {
+            Texture = texture;
+            Destination = destination;
+        }
+
+        public Texture2D Texture { get; }
+        public Rectangle Destination { get; }
+    }
+
     private readonly GameContext _context;
     private readonly GameStateManager _stateManager;
     private readonly LevelConfig? _level;
@@ -53,6 +65,10 @@ public sealed class PlayingState : IGameState
     private Texture2D? _floorTileTexture;
     private float _floorSurfaceY;
     private float _floorTileScale;
+    private readonly Dictionary<string, Texture2D> _levelPlacedTextureCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<LevelPlacedVisual> _levelTiles = new();
+    private readonly List<LevelPlacedVisual> _levelObjects = new();
+    private readonly List<Rectangle> _levelSolidColliders = new();
     private PixelFont? _hudFont;
     private Player? _player;
     private int _score;
@@ -110,7 +126,7 @@ public sealed class PlayingState : IGameState
         _world.EnemyDamaged += OnEnemyDamaged;
         _world.PlayerDamaged += OnPlayerDamaged;
         _world.PowerUpApplied += OnPowerUpApplied;
-        _world.LoadLevel(_player);
+        _world.LoadLevel(_player, staticColliders: _levelSolidColliders);
     }
 
     public void OnExit()
@@ -140,6 +156,7 @@ public sealed class PlayingState : IGameState
         DisposeTexture(ref _enemyBulletTexture);
         DisposeTexture(ref _pixelTexture);
         DisposeTexture(ref _floorTileTexture);
+        DisposeLevelPlacedVisuals();
 
         if (_background != null)
         {
@@ -263,6 +280,8 @@ public sealed class PlayingState : IGameState
 
         spriteBatch.Begin(transformMatrix: _context.Camera.GetViewMatrix(), samplerState: SamplerState.PointClamp);
         DrawFloor(spriteBatch);
+        DrawLevelPlacedTiles(spriteBatch);
+        DrawLevelPlacedObjects(spriteBatch);
         _world.Draw(spriteBatch);
         spriteBatch.End();
 
@@ -417,6 +436,219 @@ public sealed class PlayingState : IGameState
 
         BuildFloor();
         BuildBackground();
+        BuildLevelPlacedVisuals();
+    }
+
+    private void BuildLevelPlacedVisuals()
+    {
+        DisposeLevelPlacedVisuals();
+
+        if (_level == null)
+        {
+            return;
+        }
+
+        var levelKey = TryGetLevelKey(_level);
+        if (string.IsNullOrWhiteSpace(levelKey))
+        {
+            return;
+        }
+
+        if (_level.Tiles != null)
+        {
+            foreach (var e in _level.Tiles)
+            {
+                TryAddSolidCollider(e);
+
+                if (TryBuildPlacedVisual(levelKey, e, out var visual) && visual != null)
+                {
+                    _levelTiles.Add(visual);
+                }
+            }
+        }
+
+        if (_level.Objects != null)
+        {
+            foreach (var e in _level.Objects)
+            {
+                TryAddSolidCollider(e);
+
+                if (TryBuildPlacedVisual(levelKey, e, out var visual) && visual != null)
+                {
+                    _levelObjects.Add(visual);
+                }
+            }
+        }
+    }
+
+    private void TryAddSolidCollider(PlacedEntityConfig e)
+    {
+        if (e == null || e.Collider == null)
+        {
+            return;
+        }
+
+        var c = e.Collider;
+        if (c.Width <= 0 || c.Height <= 0)
+        {
+            return;
+        }
+
+        // Editor values are authored in pixel-art units; runtime world uses scaled pixels.
+        var r = new Rectangle(
+            (int)MathF.Round(c.X * EnemyRenderScale),
+            (int)MathF.Round(c.Y * EnemyRenderScale),
+            (int)MathF.Round(c.Width * EnemyRenderScale),
+            (int)MathF.Round(c.Height * EnemyRenderScale));
+
+        if (r.Width <= 0 || r.Height <= 0)
+        {
+            return;
+        }
+
+        _levelSolidColliders.Add(r);
+    }
+
+    private bool TryBuildPlacedVisual(string levelKey, PlacedEntityConfig e, out LevelPlacedVisual? visual)
+    {
+        visual = null;
+
+        if (e == null)
+        {
+            return false;
+        }
+
+        var textureAbs = TryResolveLevelBackgroundAssetPath(levelKey, e.TexturePath);
+        if (textureAbs == null)
+        {
+            return false;
+        }
+
+        if (!_levelPlacedTextureCache.TryGetValue(textureAbs, out var tex))
+        {
+            try
+            {
+                using var stream = File.OpenRead(textureAbs);
+                tex = Texture2D.FromStream(_context.GraphicsDevice, stream);
+                _levelPlacedTextureCache[textureAbs] = tex;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        var pos = new Vector2(e.Position?.X ?? 0f, e.Position?.Y ?? 0f);
+        var worldPos = pos * EnemyRenderScale;
+
+        var w = tex.Width * EnemyRenderScale;
+        var h = tex.Height * EnemyRenderScale;
+        var dest = new Rectangle(
+            (int)MathF.Round(worldPos.X),
+            (int)MathF.Round(worldPos.Y),
+            (int)MathF.Round(w),
+            (int)MathF.Round(h));
+
+        visual = new LevelPlacedVisual(tex, dest);
+        return true;
+    }
+
+    private static string? TryGetLevelKey(LevelConfig level)
+    {
+        // Prefer parsing from LevelBackground: Backgrounds/<LevelKey>/Background
+        var levelBackground = level.LevelBackground ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(levelBackground))
+        {
+            var normalized = levelBackground.Replace('\\', '/');
+            var parts = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2 && string.Equals(parts[0], "Backgrounds", StringComparison.OrdinalIgnoreCase))
+            {
+                return parts[1];
+            }
+        }
+
+        // Fallback: filename without extension.
+        if (!string.IsNullOrWhiteSpace(level.SourceFilePath))
+        {
+            try
+            {
+                return Path.GetFileNameWithoutExtension(level.SourceFilePath);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? TryResolveLevelBackgroundAssetPath(string levelKey, string texturePath)
+    {
+        if (string.IsNullOrWhiteSpace(levelKey) || string.IsNullOrWhiteSpace(texturePath))
+        {
+            return null;
+        }
+
+        var normalized = texturePath.Replace('\\', '/').TrimStart('/');
+
+        // Editor writes TexturePath without an extension (e.g. "Tiles/Floor01"), but tolerate extensions too.
+        if (Path.HasExtension(normalized))
+        {
+            return FileContentLocator.TryResolveContentPath($"Backgrounds/{levelKey}/{normalized}");
+        }
+
+        // Prefer png, but allow jpg/jpeg as fallback.
+        var png = FileContentLocator.TryResolveContentPath($"Backgrounds/{levelKey}/{normalized}.png");
+        if (png != null && File.Exists(png))
+        {
+            return png;
+        }
+
+        var jpg = FileContentLocator.TryResolveContentPath($"Backgrounds/{levelKey}/{normalized}.jpg");
+        if (jpg != null && File.Exists(jpg))
+        {
+            return jpg;
+        }
+
+        var jpeg = FileContentLocator.TryResolveContentPath($"Backgrounds/{levelKey}/{normalized}.jpeg");
+        if (jpeg != null && File.Exists(jpeg))
+        {
+            return jpeg;
+        }
+
+        // If content is missing in output, still return the png candidate for consistent error behavior.
+        return png;
+    }
+
+    private void DrawLevelPlacedTiles(SpriteBatch spriteBatch)
+    {
+        foreach (var v in _levelTiles)
+        {
+            spriteBatch.Draw(v.Texture, v.Destination, null, Color.White);
+        }
+    }
+
+    private void DrawLevelPlacedObjects(SpriteBatch spriteBatch)
+    {
+        foreach (var v in _levelObjects)
+        {
+            spriteBatch.Draw(v.Texture, v.Destination, null, Color.White);
+        }
+    }
+
+    private void DisposeLevelPlacedVisuals()
+    {
+        _levelTiles.Clear();
+        _levelObjects.Clear();
+        _levelSolidColliders.Clear();
+
+        foreach (var kvp in _levelPlacedTextureCache)
+        {
+            kvp.Value.Dispose();
+        }
+
+        _levelPlacedTextureCache.Clear();
     }
 
     private float GetFloorSurfaceY() => 680f;

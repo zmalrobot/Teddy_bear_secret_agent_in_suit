@@ -15,6 +15,7 @@ public sealed class CollisionSystem
         IEnumerable<Enemy> enemies,
         IEnumerable<Bullet> bullets,
         IEnumerable<PowerUp> powerUps,
+        IReadOnlyList<Rectangle> staticColliders,
         Action<Enemy> enemyKilled,
         Action<Enemy, Vector2> enemyDamaged,
         Action<Vector2> playerHit,
@@ -26,6 +27,12 @@ public sealed class CollisionSystem
         {
             if (!bullet.IsActive)
             {
+                continue;
+            }
+
+            if (staticColliders != null && staticColliders.Count > 0 && IntersectsAny(bullet.BoundingBox, staticColliders))
+            {
+                bullet.Deactivate();
                 continue;
             }
 
@@ -80,6 +87,21 @@ public sealed class CollisionSystem
             }
         }
 
+        // Resolve static collisions after damage so overlaps still count as hits.
+        if (staticColliders != null && staticColliders.Count > 0)
+        {
+            ResolveStatic(player, staticColliders);
+            foreach (var enemy in enemies)
+            {
+                if (!enemy.IsActive || enemy.IsDying)
+                {
+                    continue;
+                }
+
+                ResolveStatic(enemy, staticColliders);
+            }
+        }
+
         foreach (var powerUp in powerUps)
         {
             if (!powerUp.IsActive)
@@ -104,5 +126,76 @@ public sealed class CollisionSystem
 
         vector.Normalize();
         return vector;
+    }
+
+    private static bool IntersectsAny(Rectangle box, IReadOnlyList<Rectangle> colliders)
+    {
+        for (var i = 0; i < colliders.Count; i++)
+        {
+            if (box.Intersects(colliders[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void ResolveStatic(Entity entity, IReadOnlyList<Rectangle> colliders)
+    {
+        // Simple iterative separation: push out of each collider, preferring the smallest penetration axis.
+        // This keeps movement stable enough for arcade-style gameplay.
+        for (var iteration = 0; iteration < 4; iteration++)
+        {
+            var moved = false;
+            var box = entity.BoundingBox;
+
+            for (var i = 0; i < colliders.Count; i++)
+            {
+                var solid = colliders[i];
+                if (!box.Intersects(solid))
+                {
+                    continue;
+                }
+
+                var overlapX = Math.Min(box.Right, solid.Right) - Math.Max(box.Left, solid.Left);
+                var overlapY = Math.Min(box.Bottom, solid.Bottom) - Math.Max(box.Top, solid.Top);
+                if (overlapX <= 0 || overlapY <= 0)
+                {
+                    continue;
+                }
+
+                var entityCenterX = box.Left + box.Width / 2f;
+                var entityCenterY = box.Top + box.Height / 2f;
+                var solidCenterX = solid.Left + solid.Width / 2f;
+                var solidCenterY = solid.Top + solid.Height / 2f;
+
+                var pos = entity.Position;
+                var vel = entity.Velocity;
+
+                if (overlapX < overlapY)
+                {
+                    var push = entityCenterX < solidCenterX ? -overlapX : overlapX;
+                    pos = new Vector2(pos.X + push, pos.Y);
+                    vel = new Vector2(0f, vel.Y);
+                }
+                else
+                {
+                    var push = entityCenterY < solidCenterY ? -overlapY : overlapY;
+                    pos = new Vector2(pos.X, pos.Y + push);
+                    vel = new Vector2(vel.X, 0f);
+                }
+
+                entity.SetPosition(pos);
+                entity.SetVelocity(vel);
+                box = entity.BoundingBox;
+                moved = true;
+            }
+
+            if (!moved)
+            {
+                break;
+            }
+        }
     }
 }

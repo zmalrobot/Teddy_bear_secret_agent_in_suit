@@ -24,6 +24,18 @@ public sealed class LevelConfig
     /// </summary>
     public List<LevelEnemyRequirement> EnemiesToKill { get; set; } = new();
 
+    /// <summary>
+    /// Editor-authored environment tiles. TexturePath is relative to the level folder under Content/Backgrounds,
+    /// e.g. "Tiles/Grass01".
+    /// </summary>
+    public List<PlacedEntityConfig> Tiles { get; set; } = new();
+
+    /// <summary>
+    /// Editor-authored environment objects. TexturePath is relative to the level folder under Content/Backgrounds,
+    /// e.g. "Objects/Crate01".
+    /// </summary>
+    public List<PlacedEntityConfig> Objects { get; set; } = new();
+
     // NOTE: The name is intentionally spelled to match the requested JSON schema.
     [JsonIgnore]
     public bool LevelAvaiable { get; set; } = false;
@@ -39,4 +51,26 @@ public sealed class LevelEnemyRequirement
 {
     public int EnemyId { get; set; }
     public int Count { get; set; }
+}
+
+public sealed class PlacedEntityConfig
+{
+    public string TexturePath { get; set; } = string.Empty;
+    public LevelPositionConfig Position { get; set; } = new();
+    public LevelColliderConfig Collider { get; set; } = new();
+    public bool IsTrigger { get; set; }
+}
+
+public sealed class LevelPositionConfig
+{
+    public float X { get; set; }
+    public float Y { get; set; }
+}
+
+public sealed class LevelColliderConfig
+{
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
 }
