@@ -18,6 +18,8 @@ public sealed class OptionsState : IGameState
     private PixelFont? _font;
     private ParallaxBackground? _background;
     private int _selectedIndex;
+    private string? _statusText;
+    private double _statusTimeRemaining;
     private bool _isPickingLanguage;
     private int _languageIndex;
     private TranslationFile[] _languages = System.Array.Empty<TranslationFile>();
@@ -74,6 +76,8 @@ public sealed class OptionsState : IGameState
         _font = new PixelFont(_context.GraphicsDevice);
         _selectedIndex = 0;
         _isPickingLanguage = false;
+        _statusText = null;
+        _statusTimeRemaining = 0;
         _maxFramerateCeiling = GetMaxRefreshRateOrFallback();
 
         _languages = _context.Localization.GetLanguagesOrderedByName().ToArray();
@@ -123,6 +127,16 @@ public sealed class OptionsState : IGameState
 
     public void Update(GameTime gameTime)
     {
+        if (_statusTimeRemaining > 0)
+        {
+            _statusTimeRemaining -= gameTime.ElapsedGameTime.TotalSeconds;
+            if (_statusTimeRemaining <= 0)
+            {
+                _statusTimeRemaining = 0;
+                _statusText = null;
+            }
+        }
+
         if (_isPickingLanguage)
         {
             UpdateLanguagePicker();
@@ -231,6 +245,15 @@ public sealed class OptionsState : IGameState
         var hint = _context.Localization.T("hint.upDownEnterEscBack");
         _font.DrawString(spriteBatch, hint, new Vector2(18f, viewport.Height - 40f), Color.LightGray, 2);
 
+        if (!string.IsNullOrWhiteSpace(_statusText))
+        {
+            const int pad = 16;
+            const int scale = 2;
+            var size = _font.MeasureString(_statusText, scale);
+            var pos = new Vector2(viewport.Width - size.X - pad, viewport.Height - size.Y - pad);
+            _font.DrawString(spriteBatch, _statusText, pos, Color.LightGray, scale);
+        }
+
         if (_isPickingLanguage)
         {
             DrawLanguagePicker(spriteBatch, viewport);
@@ -319,7 +342,14 @@ public sealed class OptionsState : IGameState
                 break;
 
             case Option.Renderer:
-                settings.Renderer = NextRenderer(settings.Renderer, +1);
+                {
+                    var before = settings.Renderer;
+                    settings.Renderer = NextRenderer(settings.Renderer, +1);
+                    if (settings.Renderer != before)
+                    {
+                        ShowRestartRequiredPopup();
+                    }
+                }
                 // Applied on next start (if the corresponding build exists).
                 break;
 
@@ -373,7 +403,14 @@ public sealed class OptionsState : IGameState
         switch (option)
         {
             case Option.Renderer:
-                settings.Renderer = NextRenderer(settings.Renderer, direction);
+                {
+                    var before = settings.Renderer;
+                    settings.Renderer = NextRenderer(settings.Renderer, direction);
+                    if (settings.Renderer != before)
+                    {
+                        ShowRestartRequiredPopup();
+                    }
+                }
                 break;
 
             case Option.VSync:
@@ -405,6 +442,12 @@ public sealed class OptionsState : IGameState
         }
 
         return (RendererBackend)value;
+    }
+
+    private void ShowRestartRequiredPopup()
+    {
+        _statusText = _context.Localization.T("options.restartRequired");
+        _statusTimeRemaining = 2.5;
     }
 
     private static int NextMaxFramerate(int current, int direction, int maxRefreshRate)

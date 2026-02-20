@@ -57,6 +57,7 @@
     "options.vsync": "VSync",
     "options.maxFps": "Max FPS",
     "options.unlimited": "Unlimited",
+    "options.restartRequired": "لتطبيق الإعدادات، تحتاج إلى إعادة تشغيل اللعبة",
 
     "hud.progress": "Progress: {0}%",
     "hud.pauseHint": "PAUSE: ESC",

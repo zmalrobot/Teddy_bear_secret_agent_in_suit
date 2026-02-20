@@ -57,6 +57,7 @@
     "options.vsync": "VSync",
     "options.maxFps": "Max FPS",
     "options.unlimited": "Unlimited",
+    "options.restartRequired": "To apply you need to restart the game",
 
     "hud.progress": "Progress: {0}%",
     "hud.pauseHint": "PAUSE: ESC",
