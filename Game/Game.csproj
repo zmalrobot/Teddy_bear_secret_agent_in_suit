@@ -9,7 +9,7 @@
     <AssemblyTitle>Kill the brainrot</AssemblyTitle>
     <Product>Kill the brainrot</Product>
     <RootNamespace>BlipBlopClone</RootNamespace>
-    <Version>0.0.1.0</Version>
+    <Version>0.0.1.1</Version>
     <DefineConstants>$(DefineConstants);RENDERER_OPENGL</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
