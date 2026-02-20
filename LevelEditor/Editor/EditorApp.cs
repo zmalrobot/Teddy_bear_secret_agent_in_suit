@@ -59,6 +59,10 @@ public sealed class EditorApp : IDisposable
     private bool _draggingEntity;
     private Vector2 _dragOffset;
 
+    private string? _toastMessage;
+    private DateTime _toastUntilUtc;
+    private Color _toastColor = Color.White;
+
     private enum ColliderHandle
     {
         None,
@@ -155,6 +159,8 @@ public sealed class EditorApp : IDisposable
         DrawRightPanel(sb, ui, rightPanel);
         DrawCanvas(sb, ui, canvas);
 
+        DrawToast(sb, ui, topBar);
+
         sb.End();
     }
 
@@ -199,6 +205,40 @@ public sealed class EditorApp : IDisposable
         {
             Widgets.Label(sb, ui, new Vector2(newRect.Right + 20, y + 6), $"Editing: {_loadedLevelKey}");
         }
+    }
+
+    private void DrawToast(SpriteBatch sb, UiContext ui, Rectangle topBar)
+    {
+        if (string.IsNullOrWhiteSpace(_toastMessage))
+            return;
+
+        var now = DateTime.UtcNow;
+        if (now >= _toastUntilUtc)
+        {
+            _toastMessage = null;
+            return;
+        }
+
+        // Small centered popup below the top bar.
+        var padding = 12;
+        var textSize = ui.Measure(_toastMessage);
+        var width = (int)Math.Clamp(textSize.X + padding * 2, 240, 640);
+        var height = 36;
+
+        var x = (topBar.Width - width) / 2;
+        var y = topBar.Bottom + 10;
+        var rect = new Rectangle(x, y, width, height);
+
+        // Fade out in the last 30% of lifetime.
+        var totalMs = Math.Max(1.0, (_toastUntilUtc - now).TotalMilliseconds);
+        var alpha = (float)Math.Clamp(totalMs / 450.0, 0.0, 1.0);
+
+        var bg = new Color(30, 30, 36) * (0.92f * alpha);
+        ui.Primitives.FillRect(sb, rect, bg);
+        ui.Primitives.DrawRect(sb, rect, new Color(90, 90, 98) * alpha);
+
+        var textPos = new Vector2(rect.X + (rect.Width - textSize.X) / 2f, rect.Y + (rect.Height - textSize.Y) / 2f);
+        sb.DrawString(ui.Font, _toastMessage, textPos, _toastColor * alpha);
     }
 
     private void DrawLeftPanel(SpriteBatch sb, UiContext ui, Rectangle rect)
@@ -703,8 +743,23 @@ public sealed class EditorApp : IDisposable
         if (_level is null || _loadedLevelKey is null)
             return;
 
-        var path = _paths.GetLevelJsonPath(_loadedLevelKey);
-        _serializer.SaveToFile(_level, path);
+        try
+        {
+            var path = _paths.GetLevelJsonPath(_loadedLevelKey);
+            _serializer.SaveToFile(_level, path);
+            ShowToast($"Saved {_loadedLevelKey} successfully", new Color(210, 255, 210));
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Save failed: {ex.Message}", new Color(255, 200, 200));
+        }
+    }
+
+    private void ShowToast(string message, Color color)
+    {
+        _toastMessage = message;
+        _toastColor = color;
+        _toastUntilUtc = DateTime.UtcNow.AddSeconds(1.8);
     }
 
     private void CreateNewLevel()
