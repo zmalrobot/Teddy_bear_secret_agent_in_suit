@@ -459,7 +459,8 @@ public sealed class PlayingState : IGameState
         DisposeEnemyVisuals();
         _enemyFallbackVisual?.Texture.Dispose();
         _enemyFallbackVisual = null;
-        var fallbackTexture = CreateSolidTexture(Color.DarkRed, 32, 32);
+        // Keep fallback enemy visuals consistent with the player sprite dimensions (32x64).
+        var fallbackTexture = CreateSolidTexture(Color.DarkRed, 32, 64);
         _enemyFallbackVisual = new EnemyVisualDefinition(fallbackTexture, new List<EnemyClipDefinition>());
         LoadEnemyVisualsForLevel(_level);
         _powerUpTexture = CreateSolidTexture(Color.LightGreen, 16, 16);

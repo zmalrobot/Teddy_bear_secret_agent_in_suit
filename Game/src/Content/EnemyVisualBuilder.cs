@@ -13,6 +13,11 @@ namespace BlipBlopClone.Content;
 
 public static class EnemyVisualBuilder
 {
+    // Keep enemy rendering consistent with the player pipeline (PlayerSpriteSheetBuilder).
+    // Enemies are packed into a single sheet with fixed-size frames.
+    private const int FrameWidth = 32;
+    private const int FrameHeight = 64;
+
     private const string ClipIdle = "idle";
     private const string ClipWalk = "walk";
     private const string ClipAttack = "attack";
@@ -61,20 +66,14 @@ public static class EnemyVisualBuilder
             foreach (var src in sources)
             {
                 using var img = Image.Load<Rgba32>(src.path);
-                var frameSize = DetectFrameSize(img);
-                if (frameSize <= 0)
-                {
-                    continue;
-                }
-
-                var frames = SliceFrames(img.Width, img.Height, frameSize);
+                var frames = SliceFramesFromStrip(img);
                 if (frames.Count == 0)
                 {
                     continue;
                 }
 
                 // Keep the image and frame data for packing.
-                sliced.Add(new SlicedClip(src.clip, img.Clone(), frameSize, frames, src.fps, src.loop));
+                sliced.Add(new SlicedClip(src.clip, img.Clone(), frames, src.fps, src.loop));
             }
 
             if (sliced.Count == 0)
@@ -82,15 +81,13 @@ public static class EnemyVisualBuilder
                 return false;
             }
 
-            // Choose one frame size for the packed sheet. Prefer idle, else first.
-            var packedFrameSize = PickPackedFrameSize(sliced);
             var maxFrames = 1;
             foreach (var s in sliced)
             {
                 maxFrames = Math.Max(maxFrames, s.Frames.Count);
             }
 
-            using var sheet = new Image<Rgba32>(packedFrameSize * maxFrames, packedFrameSize * sliced.Count);
+            using var sheet = new Image<Rgba32>(FrameWidth * maxFrames, FrameHeight * sliced.Count);
 
             var clipDefs = new List<EnemyClipDefinition>();
             for (var row = 0; row < sliced.Count; row++)
@@ -103,32 +100,18 @@ public static class EnemyVisualBuilder
                     var srcRect = s.Frames[i];
 
                     using var frame = s.Image.Clone(ctx => ctx.Crop(new SixLabors.ImageSharp.Rectangle(srcRect.X, srcRect.Y, srcRect.Width, srcRect.Height)));
-                    Image<Rgba32> toBlit;
-
-                    if (srcRect.Width != packedFrameSize || srcRect.Height != packedFrameSize)
+                    using var resized = frame.Clone(ctx => ctx.Resize(new ResizeOptions
                     {
-                        toBlit = frame.Clone(ctx => ctx.Resize(new ResizeOptions
-                        {
-                            Size = new SixLabors.ImageSharp.Size(packedFrameSize, packedFrameSize),
-                            Sampler = KnownResamplers.NearestNeighbor,
-                            Mode = ResizeMode.Stretch
-                        }));
-                    }
-                    else
-                    {
-                        toBlit = frame;
-                    }
+                        Size = new SixLabors.ImageSharp.Size(FrameWidth, FrameHeight),
+                        Sampler = KnownResamplers.NearestNeighbor,
+                        Mode = ResizeMode.Stretch
+                    }));
 
-                    var dx = i * packedFrameSize;
-                    var dy = row * packedFrameSize;
-                    sheet.Mutate(ctx => ctx.DrawImage(toBlit, new SixLabors.ImageSharp.Point(dx, dy), 1f));
+                    var dx = i * FrameWidth;
+                    var dy = row * FrameHeight;
+                    sheet.Mutate(ctx => ctx.DrawImage(resized, new SixLabors.ImageSharp.Point(dx, dy), 1f));
 
-                    clipFrames.Add(new XnaRectangle(dx, dy, packedFrameSize, packedFrameSize));
-
-                    if (!ReferenceEquals(toBlit, frame))
-                    {
-                        toBlit.Dispose();
-                    }
+                    clipFrames.Add(new XnaRectangle(dx, dy, FrameWidth, FrameHeight));
                 }
 
                 clipDefs.Add(new EnemyClipDefinition(s.ClipName, clipFrames, s.FramesPerSecond, s.IsLooping));
@@ -158,66 +141,81 @@ public static class EnemyVisualBuilder
         }
     }
 
-    private static int PickPackedFrameSize(List<SlicedClip> clips)
+    private static List<XnaRectangle> SliceFramesFromStrip(Image<Rgba32> strip)
     {
-        var idle = clips.Find(c => string.Equals(c.ClipName, ClipIdle, StringComparison.OrdinalIgnoreCase));
-        if (idle != null)
-        {
-            return idle.FrameSize;
-        }
-
-        return clips[0].FrameSize;
-    }
-
-    private static int DetectFrameSize(Image<Rgba32> strip)
-    {
+        var frames = new List<XnaRectangle>();
         var w = strip.Width;
         var h = strip.Height;
 
         if (w <= 0 || h <= 0)
         {
-            return 0;
-        }
-
-        // Common: horizontal strip of square frames.
-        if (w >= h && (w % h) == 0)
-        {
-            return h;
-        }
-
-        // Vertical strip of square frames.
-        if (h >= w && (h % w) == 0)
-        {
-            return w;
-        }
-
-        return Math.Max(1, Math.Min(w, h));
-    }
-
-    private static List<XnaRectangle> SliceFrames(int width, int height, int frameSize)
-    {
-        var frames = new List<XnaRectangle>();
-        if (frameSize <= 0)
-        {
             return frames;
         }
 
-        var cols = Math.Max(1, width / frameSize);
-        var rows = Math.Max(1, height / frameSize);
-
-        for (var r = 0; r < rows; r++)
+        // Prefer interpreting common 2:1 (32x64-like) frames when possible.
+        // Horizontal strip: WxH where frameW is either H (square) or H/2 (tall 2:1).
+        if (w >= h)
         {
-            for (var c = 0; c < cols; c++)
+            // Tall 2:1 frames (e.g., 192x64 => frame 32x64).
+            if ((h % 2) == 0)
             {
-                var x = c * frameSize;
-                var y = r * frameSize;
-                if (x + frameSize <= width && y + frameSize <= height)
+                var candidateW = h / 2;
+                if (candidateW > 0 && (w % candidateW) == 0)
                 {
-                    frames.Add(new XnaRectangle(x, y, frameSize, frameSize));
+                    var cols = w / candidateW;
+                    for (var c = 0; c < cols; c++)
+                    {
+                        frames.Add(new XnaRectangle(c * candidateW, 0, candidateW, h));
+                    }
+
+                    return frames;
                 }
             }
+
+            // Square frames (e.g., 256x64 => 4 frames of 64x64).
+            if ((w % h) == 0)
+            {
+                var cols = w / h;
+                for (var c = 0; c < cols; c++)
+                {
+                    frames.Add(new XnaRectangle(c * h, 0, h, h));
+                }
+
+                return frames;
+            }
+
+            // Fallback: treat as a single frame.
+            frames.Add(new XnaRectangle(0, 0, w, h));
+            return frames;
         }
 
+        // Vertical strip.
+        // Tall 2:1 frames stacked vertically (e.g., 32x384 => 6 frames of 32x64).
+        if ((w > 0) && (h % (w * 2)) == 0)
+        {
+            var frameH = w * 2;
+            var rows = h / frameH;
+            for (var r = 0; r < rows; r++)
+            {
+                frames.Add(new XnaRectangle(0, r * frameH, w, frameH));
+            }
+
+            return frames;
+        }
+
+        // Square frames stacked vertically.
+        if ((h % w) == 0)
+        {
+            var rows = h / w;
+            for (var r = 0; r < rows; r++)
+            {
+                frames.Add(new XnaRectangle(0, r * w, w, w));
+            }
+
+            return frames;
+        }
+
+        frames.Add(new XnaRectangle(0, 0, w, h));
         return frames;
     }
 
@@ -243,11 +241,10 @@ public static class EnemyVisualBuilder
 
     private sealed class SlicedClip
     {
-        public SlicedClip(string clipName, Image<Rgba32> image, int frameSize, List<XnaRectangle> frames, float framesPerSecond, bool isLooping)
+        public SlicedClip(string clipName, Image<Rgba32> image, List<XnaRectangle> frames, float framesPerSecond, bool isLooping)
         {
             ClipName = clipName;
             Image = image;
-            FrameSize = frameSize;
             Frames = frames;
             FramesPerSecond = framesPerSecond;
             IsLooping = isLooping;
@@ -255,7 +252,6 @@ public static class EnemyVisualBuilder
 
         public string ClipName { get; }
         public Image<Rgba32> Image { get; }
-        public int FrameSize { get; }
         public List<XnaRectangle> Frames { get; }
         public float FramesPerSecond { get; }
         public bool IsLooping { get; }
