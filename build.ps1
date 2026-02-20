@@ -1,0 +1,182 @@
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+function Parse-Version {
+    param(
+        [Parameter(Mandatory = $true)][string]$Text,
+        [Parameter(Mandatory = $true)][string]$Label
+    )
+
+    try {
+        return [Version]::Parse($Text.Trim())
+    } catch {
+        throw "Invalid $Label version '$Text'. Expected something like 1.2.3 (or 1.2.3.4)."
+    }
+}
+
+function Get-ProjectVersion {
+    param([Parameter(Mandatory = $true)][string]$CsprojPath)
+
+    if (-not (Test-Path -LiteralPath $CsprojPath)) {
+        throw "Project file not found: $CsprojPath"
+    }
+
+    [xml]$xml = Get-Content -LiteralPath $CsprojPath -Raw
+
+    $versionNode = $xml.SelectSingleNode('/Project/PropertyGroup/Version')
+    if ($null -ne $versionNode -and -not [string]::IsNullOrWhiteSpace($versionNode.InnerText)) {
+        return Parse-Version -Text $versionNode.InnerText -Label ("current version in " + $CsprojPath)
+    }
+
+    foreach ($fallback in @('AssemblyVersion', 'FileVersion', 'InformationalVersion')) {
+        $fallbackNode = $xml.SelectSingleNode("/Project/PropertyGroup/$fallback")
+        if ($null -ne $fallbackNode -and -not [string]::IsNullOrWhiteSpace($fallbackNode.InnerText)) {
+            $text = $fallbackNode.InnerText.Trim()
+            $numeric = ($text -split '[^0-9\.]')[0]
+            if (-not [string]::IsNullOrWhiteSpace($numeric)) {
+                return Parse-Version -Text $numeric -Label ("current version in " + $CsprojPath)
+            }
+        }
+    }
+
+    return [Version]::new(0, 0, 0, 0)
+}
+
+function Set-ProjectVersion {
+    param(
+        [Parameter(Mandatory = $true)][string]$CsprojPath,
+        [Parameter(Mandatory = $true)][Version]$Version
+    )
+
+    [xml]$xml = Get-Content -LiteralPath $CsprojPath -Raw
+
+    $pg = $xml.SelectSingleNode('/Project/PropertyGroup[not(@Condition)]')
+    if ($null -eq $pg) {
+        $pg = $xml.CreateElement('PropertyGroup')
+        [void]$xml.Project.AppendChild($pg)
+    }
+
+    $versionNode = $pg.SelectSingleNode('Version')
+    if ($null -eq $versionNode) {
+        $versionNode = $xml.CreateElement('Version')
+        [void]$pg.AppendChild($versionNode)
+    }
+    $versionNode.InnerText = $Version.ToString()
+
+    foreach ($name in @('AssemblyVersion', 'FileVersion')) {
+        $node = $pg.SelectSingleNode($name)
+        if ($null -ne $node) {
+            $node.InnerText = $Version.ToString()
+        }
+    }
+
+    $xml.Save($CsprojPath)
+}
+
+function Publish-Project {
+    param(
+        [Parameter(Mandatory = $true)][string]$CsprojPath,
+        [Parameter(Mandatory = $true)][string]$OutputDir,
+        [Parameter(Mandatory = $true)][Version]$Version
+    )
+
+    if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+        throw "dotnet SDK not found in PATH. Install .NET SDK 8+ and try again."
+    }
+
+    New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
+
+    Write-Host "Publishing $CsprojPath -> $OutputDir (Version $Version)" -ForegroundColor Cyan
+
+    & dotnet publish $CsprojPath -c Release -o $OutputDir /p:Version=$($Version.ToString())
+    if ($LASTEXITCODE -ne 0) {
+        throw "dotnet publish failed for $CsprojPath"
+    }
+}
+
+function Prune-Builds {
+    param(
+        [Parameter(Mandatory = $true)][string]$BaseDir,
+        [Parameter(Mandatory = $true)][int]$MaxBuilds
+    )
+
+    if (-not (Test-Path -LiteralPath $BaseDir)) {
+        return
+    }
+
+    $dirs = Get-ChildItem -LiteralPath $BaseDir -Directory -ErrorAction SilentlyContinue
+
+    $versioned = foreach ($d in $dirs) {
+        try {
+            [pscustomobject]@{
+                Dir = $d
+                Version = [Version]::Parse($d.Name)
+            }
+        } catch {
+            # Ignore non-version folders
+        }
+    }
+
+    $ordered = $versioned | Sort-Object -Property Version -Descending
+
+    $toDelete = @($ordered | Select-Object -Skip $MaxBuilds)
+    foreach ($item in $toDelete) {
+        Write-Host "Removing old build: $($item.Dir.FullName)" -ForegroundColor DarkYellow
+        Remove-Item -LiteralPath $item.Dir.FullName -Recurse -Force
+    }
+}
+
+$repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+$gameCsproj = Join-Path $repoRoot 'Game\Game.csproj'
+$editorCsproj = Join-Path $repoRoot 'LevelEditor\LevelEditor.csproj'
+
+$oldEditorVersion = Get-ProjectVersion -CsprojPath $editorCsproj
+$oldGameVersion = Get-ProjectVersion -CsprojPath $gameCsproj
+
+Write-Host "Current versions" -ForegroundColor Green
+Write-Host "  Editor: $oldEditorVersion"
+Write-Host "  Game  : $oldGameVersion"
+Write-Host ""
+
+$newEditorText = Read-Host "New Editor version (Enter to keep $oldEditorVersion)"
+if ([string]::IsNullOrWhiteSpace($newEditorText)) { $newEditorText = $oldEditorVersion.ToString() }
+$newEditorVersion = Parse-Version -Text $newEditorText -Label 'Editor'
+
+$newGameText = Read-Host "New Game version (Enter to keep $oldGameVersion)"
+if ([string]::IsNullOrWhiteSpace($newGameText)) { $newGameText = $oldGameVersion.ToString() }
+$newGameVersion = Parse-Version -Text $newGameText -Label 'Game'
+
+if ($newEditorVersion -lt $oldEditorVersion) {
+    throw "Editor version cannot go backwards. Current=$oldEditorVersion New=$newEditorVersion"
+}
+if ($newGameVersion -lt $oldGameVersion) {
+    throw "Game version cannot go backwards. Current=$oldGameVersion New=$newGameVersion"
+}
+
+$buildEditor = $newEditorVersion -gt $oldEditorVersion
+$buildGame = $newGameVersion -gt $oldGameVersion
+
+# Set versions (persist to csproj)
+Set-ProjectVersion -CsprojPath $editorCsproj -Version $newEditorVersion
+Set-ProjectVersion -CsprojPath $gameCsproj -Version $newGameVersion
+
+$buildRoot = Join-Path $repoRoot 'Build'
+$editorOut = Join-Path $buildRoot (Join-Path 'Editor' $newEditorVersion.ToString())
+$gameOut = Join-Path $buildRoot (Join-Path 'Game' $newGameVersion.ToString())
+
+if ($buildEditor) {
+    Publish-Project -CsprojPath $editorCsproj -OutputDir $editorOut -Version $newEditorVersion
+} else {
+    Write-Host "Editor version unchanged; skipping editor build." -ForegroundColor Yellow
+}
+
+if ($buildGame) {
+    Publish-Project -CsprojPath $gameCsproj -OutputDir $gameOut -Version $newGameVersion
+} else {
+    Write-Host "Game version unchanged; skipping game build." -ForegroundColor Yellow
+}
+
+Prune-Builds -BaseDir (Join-Path $buildRoot 'Editor') -MaxBuilds 5
+Prune-Builds -BaseDir (Join-Path $buildRoot 'Game') -MaxBuilds 5
+
+Write-Host "Done." -ForegroundColor Green

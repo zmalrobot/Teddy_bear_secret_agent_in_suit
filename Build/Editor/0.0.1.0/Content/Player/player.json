@@ -1,0 +1,36 @@
+{
+  "LifePoints": 5,
+  "Lives": 5,
+  "Guns": [
+    { "Name": "Gun 1-1",  "Path": "Player/Guns/1_1.png",  "FireRate": 2.00, "Enabled": true },
+    { "Name": "Gun 1-2",  "Path": "Player/Guns/1_2.png",  "FireRate": 1.90, "Enabled": true },
+    { "Name": "Gun 2-1",  "Path": "Player/Guns/2_1.png",  "FireRate": 1.80, "Enabled": true },
+    { "Name": "Gun 2-2",  "Path": "Player/Guns/2_2.png",  "FireRate": 1.70, "Enabled": true },
+    { "Name": "Gun 3-1",  "Path": "Player/Guns/3_1.png",  "FireRate": 1.60, "Enabled": true },
+    { "Name": "Gun 3-2",  "Path": "Player/Guns/3_2.png",  "FireRate": 1.50, "Enabled": true },
+    { "Name": "Gun 4-1",  "Path": "Player/Guns/4_1.png",  "FireRate": 1.40, "Enabled": true },
+    { "Name": "Gun 4-2",  "Path": "Player/Guns/4_2.png",  "FireRate": 1.30, "Enabled": true },
+    { "Name": "Gun 5-1",  "Path": "Player/Guns/5_1.png",  "FireRate": 1.20, "Enabled": true },
+    { "Name": "Gun 5-2",  "Path": "Player/Guns/5_2.png",  "FireRate": 1.10, "Enabled": true },
+    { "Name": "Gun 6-1",  "Path": "Player/Guns/6_1.png",  "FireRate": 1.00, "Enabled": true },
+    { "Name": "Gun 6-2",  "Path": "Player/Guns/6_2.png",  "FireRate": 0.90, "Enabled": true },
+    { "Name": "Gun 7-1",  "Path": "Player/Guns/7_1.png",  "FireRate": 0.80, "Enabled": true },
+    { "Name": "Gun 7-2",  "Path": "Player/Guns/7_2.png",  "FireRate": 0.70, "Enabled": true },
+    { "Name": "Gun 8-1",  "Path": "Player/Guns/8_1.png",  "FireRate": 0.60, "Enabled": true },
+    { "Name": "Gun 8-2",  "Path": "Player/Guns/8_2.png",  "FireRate": 0.50, "Enabled": true },
+    { "Name": "Gun 9-1",  "Path": "Player/Guns/9_1.png",  "FireRate": 0.40, "Enabled": true },
+    { "Name": "Gun 9-2",  "Path": "Player/Guns/9_2.png",  "FireRate": 0.30, "Enabled": true },
+    { "Name": "Gun 10-1", "Path": "Player/Guns/10_1.png", "FireRate": 0.20, "Enabled": true },
+    { "Name": "Gun 10-2", "Path": "Player/Guns/10_2.png", "FireRate": 0.10, "Enabled": true }
+  ],
+  "Levels": [
+    { "LevelOrder": 1, "LevelAvaiable": true,  "LevelCurrent": true  },
+    { "LevelOrder": 2, "LevelAvaiable": false, "LevelCurrent": false },
+    { "LevelOrder": 3, "LevelAvaiable": false, "LevelCurrent": false },
+    { "LevelOrder": 4, "LevelAvaiable": false, "LevelCurrent": false },
+    { "LevelOrder": 5, "LevelAvaiable": false, "LevelCurrent": false },
+    { "LevelOrder": 6, "LevelAvaiable": false, "LevelCurrent": false },
+    { "LevelOrder": 7, "LevelAvaiable": false, "LevelCurrent": false },
+    { "LevelOrder": 8, "LevelAvaiable": false, "LevelCurrent": false }
+  ]
+}

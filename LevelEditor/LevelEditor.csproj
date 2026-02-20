@@ -7,14 +7,13 @@
     <MonoGamePlatform>DesktopGL</MonoGamePlatform>
     <AssemblyName>KillTheBrainrot.LevelEditor</AssemblyName>
     <RootNamespace>KillTheBrainrot.LevelEditor</RootNamespace>
+    <Version>0.0.1.0</Version>
   </PropertyGroup>
-
   <ItemGroup>
     <PackageReference Include="FontStashSharp.MonoGame" Version="1.5.4" />
     <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.1.303" />
     <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
   </ItemGroup>
-
   <!-- Copy the game's Content/ folder next to the editor build output (runtime-loaded assets, no MGCB) -->
   <ItemGroup>
     <Content Include="..\Game\Content\**\*.*" Link="Content\%(RecursiveDir)%(Filename)%(Extension)">
