@@ -1,6 +1,8 @@
 {
   "LifePoints": 5,
   "Lives": 5,
+  "LogLevel": "Info",
+  "DisableLog": false,
   "Guns": [
     { "Name": "Gun 1-1", "FireRate": 2.00, "Enabled": true },
     { "Name": "Gun 1-2", "FireRate": 1.90, "Enabled": true },
