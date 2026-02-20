@@ -303,7 +303,59 @@ public sealed class EditorApp : IDisposable
         var x = (float)(rect.X + pad);
         var y = (float)(rect.Y + pad);
 
-        // Settings
+        // Inspector
+        Widgets.Label(sb, ui, new Vector2(x, y), "Inspector");
+        y += 28;
+
+        var inspectorEnabled = _selectedEntity is not null;
+        if (inspectorEnabled)
+            SyncInspectorBuffersIfNeeded(ui);
+
+        if (inspectorEnabled)
+        {
+            y = DrawNumberField(sb, ui, x, y, "Pos X", ref _posX, v => SetSelectedPosition(x: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, "Pos Y", ref _posY, v => SetSelectedPosition(y: v), enabled: true);
+
+            y += 8;
+            y = DrawNumberField(sb, ui, x, y, "Col X", ref _colX, v => SetSelectedCollider(x: (int)MathF.Round(v)), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, "Col Y", ref _colY, v => SetSelectedCollider(y: (int)MathF.Round(v)), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, "Col W", ref _colW, v => SetSelectedCollider(w: Math.Max(1, (int)MathF.Round(v))), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, "Col H", ref _colH, v => SetSelectedCollider(h: Math.Max(1, (int)MathF.Round(v))), enabled: true);
+
+            y += 8;
+            var isTrigger = _selectedEntity!.IsTrigger;
+            var newTrigger = Widgets.Checkbox(sb, ui, new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24), "IsTrigger", isTrigger, enabled: true);
+            if (newTrigger != isTrigger)
+                _selectedEntity.IsTrigger = newTrigger;
+
+            y += 34;
+            Widgets.Label(sb, ui, new Vector2(x, y), $"Texture: {_selectedEntity.TexturePath}", new Color(180, 180, 180));
+            y += 26;
+        }
+        else
+        {
+            var empty = string.Empty;
+            y = DrawNumberField(sb, ui, x, y, "Pos X", ref empty, _ => { }, enabled: false);
+            y = DrawNumberField(sb, ui, x, y, "Pos Y", ref empty, _ => { }, enabled: false);
+
+            y += 8;
+            y = DrawNumberField(sb, ui, x, y, "Col X", ref empty, _ => { }, enabled: false);
+            y = DrawNumberField(sb, ui, x, y, "Col Y", ref empty, _ => { }, enabled: false);
+            y = DrawNumberField(sb, ui, x, y, "Col W", ref empty, _ => { }, enabled: false);
+            y = DrawNumberField(sb, ui, x, y, "Col H", ref empty, _ => { }, enabled: false);
+
+            y += 8;
+            Widgets.Checkbox(sb, ui, new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24), "IsTrigger", value: false, enabled: false);
+            y += 34;
+            Widgets.Label(sb, ui, new Vector2(x, y), "Texture:", new Color(150, 150, 150));
+            y += 26;
+        }
+
+        // Separator line
+        ui.Primitives.FillRect(sb, new Rectangle(rect.X + pad, (int)y, rect.Width - pad * 2, 1), new Color(60, 60, 66));
+        y += 12;
+
+        // Settings (under inspector)
         Widgets.Label(sb, ui, new Vector2(x, y), "Settings");
         y += 30;
 
@@ -323,47 +375,14 @@ public sealed class EditorApp : IDisposable
         var chooseRect = new Rectangle((int)x, (int)y, 110, 26);
         if (Widgets.Button(sb, ui, chooseRect, "Choose"))
             _chooseContentRootRequested = true;
-
-        y += 38;
-
-        // Inspector
-        Widgets.Label(sb, ui, new Vector2(x, y), "Inspector");
-        y += 28;
-
-        if (_selectedEntity is null)
-        {
-            Widgets.Label(sb, ui, new Vector2(x, y), "(none)", new Color(180, 180, 180));
-            return;
-        }
-
-        // Keep buffers in sync if not currently editing.
-        SyncInspectorBuffersIfNeeded(ui);
-
-        y = DrawNumberField(sb, ui, x, y, "Pos X", ref _posX, v => SetSelectedPosition(x: v));
-        y = DrawNumberField(sb, ui, x, y, "Pos Y", ref _posY, v => SetSelectedPosition(y: v));
-
-        y += 8;
-        y = DrawNumberField(sb, ui, x, y, "Col X", ref _colX, v => SetSelectedCollider(x: (int)MathF.Round(v)));
-        y = DrawNumberField(sb, ui, x, y, "Col Y", ref _colY, v => SetSelectedCollider(y: (int)MathF.Round(v)));
-        y = DrawNumberField(sb, ui, x, y, "Col W", ref _colW, v => SetSelectedCollider(w: Math.Max(1, (int)MathF.Round(v))));
-        y = DrawNumberField(sb, ui, x, y, "Col H", ref _colH, v => SetSelectedCollider(h: Math.Max(1, (int)MathF.Round(v))));
-
-        y += 8;
-        var isTrigger = _selectedEntity.IsTrigger;
-        var newTrigger = Widgets.Checkbox(sb, ui, new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24), "IsTrigger", isTrigger);
-        if (newTrigger != isTrigger)
-            _selectedEntity.IsTrigger = newTrigger;
-
-        y += 34;
-        Widgets.Label(sb, ui, new Vector2(x, y), $"Texture: {_selectedEntity.TexturePath}", new Color(180, 180, 180));
     }
 
-    private float DrawNumberField(SpriteBatch sb, UiContext ui, float x, float y, string label, ref string buffer, Action<float> onCommit)
+    private float DrawNumberField(SpriteBatch sb, UiContext ui, float x, float y, string label, ref string buffer, Action<float> onCommit, bool enabled = true)
     {
         Widgets.Label(sb, ui, new Vector2(x, y + 6), label);
         var rect = new Rectangle((int)(x + 70), (int)y, 140, 26);
-        Widgets.TextBox(sb, ui, rect, ref buffer, out var committed);
-        if (committed && float.TryParse(buffer, out var v))
+        Widgets.TextBox(sb, ui, rect, ref buffer, out var committed, enabled: enabled);
+        if (enabled && committed && float.TryParse(buffer, out var v))
             onCommit(v);
         return y + 32;
     }

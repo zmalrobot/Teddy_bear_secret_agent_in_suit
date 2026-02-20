@@ -32,42 +32,59 @@ public static class Widgets
         sb.DrawString(ui.Font, text, pos, color ?? new Color(220, 220, 220));
     }
 
-    public static bool Checkbox(SpriteBatch sb, UiContext ui, Rectangle rect, string label, bool value)
+    public static bool Checkbox(SpriteBatch sb, UiContext ui, Rectangle rect, string label, bool value, bool enabled = true)
     {
         var box = new Rectangle(rect.X, rect.Y + 2, 18, 18);
         var hovered = ui.Input.IsMouseOver(box) || ui.Input.IsMouseOver(rect);
+        var interactive = enabled;
 
-        ui.Primitives.FillRect(sb, box, hovered ? new Color(60, 60, 66) : new Color(44, 44, 50));
+        var boxBg = interactive
+            ? (hovered ? new Color(60, 60, 66) : new Color(44, 44, 50))
+            : new Color(34, 34, 38);
+
+        ui.Primitives.FillRect(sb, box, boxBg);
         ui.Primitives.DrawRect(sb, box, new Color(90, 90, 98));
 
         if (value)
         {
-            ui.Primitives.FillRect(sb, new Rectangle(box.X + 4, box.Y + 4, box.Width - 8, box.Height - 8), new Color(190, 190, 210));
+            ui.Primitives.FillRect(
+                sb,
+                new Rectangle(box.X + 4, box.Y + 4, box.Width - 8, box.Height - 8),
+                interactive ? new Color(190, 190, 210) : new Color(120, 120, 135));
         }
 
-        sb.DrawString(ui.Font, label, new Vector2(rect.X + 24, rect.Y), new Color(220, 220, 220));
+        sb.DrawString(ui.Font, label, new Vector2(rect.X + 24, rect.Y), interactive ? new Color(220, 220, 220) : new Color(150, 150, 150));
 
-        if (ui.Input.LeftPressed && hovered)
+        if (interactive && ui.Input.LeftPressed && hovered)
             return !value;
 
         return value;
     }
 
-    public static bool TextBox(SpriteBatch sb, UiContext ui, Rectangle rect, ref string text, out bool committed)
+    public static bool TextBox(SpriteBatch sb, UiContext ui, Rectangle rect, ref string text, out bool committed, bool enabled = true)
     {
         committed = false;
         var hovered = ui.Input.IsMouseOver(rect);
         var focused = ui.FocusedControl is Rectangle r && r.Equals(rect);
 
-        var bg = focused ? new Color(55, 55, 62) : (hovered ? new Color(50, 50, 56) : new Color(42, 42, 48));
-        ui.Primitives.FillRect(sb, rect, bg);
-        ui.Primitives.DrawRect(sb, rect, focused ? new Color(150, 150, 170) : new Color(90, 90, 98));
+        if (!enabled && focused)
+        {
+            ui.FocusedControl = null;
+            focused = false;
+        }
 
-        if (ui.Input.LeftPressed && hovered)
+        var bg = enabled
+            ? (focused ? new Color(55, 55, 62) : (hovered ? new Color(50, 50, 56) : new Color(42, 42, 48)))
+            : new Color(34, 34, 38);
+
+        ui.Primitives.FillRect(sb, rect, bg);
+        ui.Primitives.DrawRect(sb, rect, (enabled && focused) ? new Color(150, 150, 170) : new Color(90, 90, 98));
+
+        if (enabled && ui.Input.LeftPressed && hovered)
             ui.FocusedControl = rect;
 
         // Basic keyboard input while focused.
-        if (focused)
+        if (enabled && focused)
         {
             var keys = Keyboard.GetState().GetPressedKeys();
             foreach (var key in keys)
@@ -100,10 +117,10 @@ public static class Widgets
         }
 
         var drawText = text;
-        if (focused && (DateTime.UtcNow.Millisecond / 500) % 2 == 0)
+        if (enabled && focused && (DateTime.UtcNow.Millisecond / 500) % 2 == 0)
             drawText += "|";
 
-        sb.DrawString(ui.Font, drawText, new Vector2(rect.X + 6, rect.Y + 4), new Color(230, 230, 230));
+        sb.DrawString(ui.Font, drawText, new Vector2(rect.X + 6, rect.Y + 4), enabled ? new Color(230, 230, 230) : new Color(150, 150, 150));
         return focused;
     }
 
