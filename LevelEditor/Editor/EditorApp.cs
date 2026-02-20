@@ -1,0 +1,834 @@
+using FontStashSharp;
+using KillTheBrainrot.LevelEditor.Editor.Ui;
+using KillTheBrainrot.LevelEditor.Models;
+using KillTheBrainrot.LevelEditor.Rendering;
+using KillTheBrainrot.LevelEditor.Serialization;
+using KillTheBrainrot.LevelEditor.Services;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Content;
+using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
+
+namespace KillTheBrainrot.LevelEditor.Editor;
+
+public sealed class EditorApp : IDisposable
+{
+    private GameWindow? _window;
+    private GraphicsDevice? _gd;
+
+    private readonly InputState _input = new();
+
+    private PrimitiveRenderer? _primitives;
+    private TextureCache? _textures;
+    private DynamicSpriteFont? _font;
+
+    private readonly EditorPaths _paths = new();
+    private readonly LevelJsonSerializer _serializer = new();
+    private LevelDiscoveryService? _levelDiscovery;
+    private AssetDiscoveryService? _assetDiscovery;
+    private LevelCreationService? _levelCreation;
+
+    private List<string> _levelKeys = new();
+    private int _selectedLevelIndex = 0;
+    private bool _levelDropdownOpen;
+    private int _levelDropdownScroll;
+
+    private bool _showColliders = true;
+    private bool _showGrid = true;
+    private const int GridSize = 32;
+
+    private LevelModel? _level;
+    private string? _loadedLevelKey;
+
+    private IReadOnlyList<AssetItem> _tileAssets = Array.Empty<AssetItem>();
+    private IReadOnlyList<AssetItem> _objectAssets = Array.Empty<AssetItem>();
+    private IReadOnlyList<AssetItem> _backgroundAssets = Array.Empty<AssetItem>();
+
+    private int _tileAssetIndex = -1;
+    private int _objectAssetIndex = -1;
+    private int _tileScroll;
+    private int _objectScroll;
+
+    private AssetItem? _activeBrush;
+
+    private readonly Camera2D _camera = new();
+    private Point? _panStartScreen;
+    private Vector2 _panStartCamera;
+
+    private PlacedEntity? _selectedEntity;
+    private bool _draggingEntity;
+    private Vector2 _dragOffset;
+
+    private enum ColliderHandle
+    {
+        None,
+        TopLeft,
+        TopRight,
+        BottomLeft,
+        BottomRight
+    }
+
+    private ColliderHandle _activeHandle = ColliderHandle.None;
+    private Rectangle _handleStartCollider;
+    private Vector2 _handleStartMouseWorld;
+
+    // Inspector text buffers
+    private string _posX = "";
+    private string _posY = "";
+    private string _colX = "";
+    private string _colY = "";
+    private string _colW = "";
+    private string _colH = "";
+
+    public void Initialize(GameWindow window)
+    {
+        _window = window;
+        _levelDiscovery = new LevelDiscoveryService(_paths);
+        _assetDiscovery = new AssetDiscoveryService(_paths);
+        _levelCreation = new LevelCreationService(_paths, _serializer);
+
+        RefreshLevels();
+    }
+
+    public void LoadContent(GraphicsDevice gd, ContentManager content)
+    {
+        _gd = gd;
+        _primitives = new PrimitiveRenderer(gd);
+        _textures = new TextureCache();
+        _textures.Initialize(gd);
+
+        // Runtime font (no MGCB). Uses Content/Fonts/*.ttf
+        var fontPath = Path.Combine(_paths.ContentRoot, "Fonts", "PixelifySans-Regular.ttf");
+        if (!File.Exists(fontPath))
+            throw new FileNotFoundException("Editor font not found", fontPath);
+
+        var fontSystem = new FontSystem(new FontSystemSettings
+        {
+            FontResolutionFactor = 2,
+            KernelWidth = 2,
+            KernelHeight = 2
+        });
+
+        fontSystem.AddFont(File.ReadAllBytes(fontPath));
+        _font = fontSystem.GetFont(18);
+    }
+
+    public void Update(GameTime gameTime)
+    {
+        _input.Update();
+
+        if (_input.IsKeyPressed(Keys.F1))
+            _showColliders = !_showColliders;
+        if (_input.IsKeyPressed(Keys.F2))
+            _showGrid = !_showGrid;
+
+        if (_input.Ctrl && _input.IsKeyPressed(Keys.S))
+            Save();
+        if (_input.Ctrl && _input.IsKeyPressed(Keys.N))
+            CreateNewLevel();
+
+        if (_selectedEntity is not null && _input.IsKeyPressed(Keys.Delete))
+            DeleteSelectedEntity();
+
+        UpdateCanvasInteractions();
+    }
+
+    public void Draw(GameTime gameTime, SpriteBatch sb)
+    {
+        if (_gd is null || _primitives is null || _textures is null || _font is null)
+            return;
+
+        var ui = new UiContext { Input = _input, Font = _font, Primitives = _primitives };
+
+        var w = _gd.Viewport.Width;
+        var h = _gd.Viewport.Height;
+
+        var topBar = new Rectangle(0, 0, w, 48);
+        var leftPanel = new Rectangle(0, topBar.Bottom, 300, h - topBar.Height);
+        var rightPanel = new Rectangle(w - 340, topBar.Bottom, 340, h - topBar.Height);
+        var canvas = new Rectangle(leftPanel.Right, topBar.Bottom, w - leftPanel.Width - rightPanel.Width, h - topBar.Height);
+
+        sb.Begin(samplerState: SamplerState.PointClamp);
+
+        DrawTopBar(sb, ui, topBar);
+        DrawLeftPanel(sb, ui, leftPanel);
+        DrawRightPanel(sb, ui, rightPanel);
+        DrawCanvas(sb, ui, canvas);
+
+        sb.End();
+    }
+
+    private void DrawTopBar(SpriteBatch sb, UiContext ui, Rectangle rect)
+    {
+        ui.Primitives.FillRect(sb, rect, new Color(28, 28, 32));
+        ui.Primitives.DrawRect(sb, rect, new Color(60, 60, 66));
+
+        var x = rect.X + 10;
+        var y = rect.Y + 8;
+
+        Widgets.Label(sb, ui, new Vector2(x, y + 6), "Level:");
+        x += 60;
+
+        var ddRect = new Rectangle(x, y, 220, 32);
+        Widgets.Dropdown(sb, ui, ddRect, _levelKeys, ref _selectedLevelIndex, ref _levelDropdownOpen, ref _levelDropdownScroll, maxVisible: 12);
+        x += 230;
+
+        var editRect = new Rectangle(x, y, 110, 32);
+        if (Widgets.Button(sb, ui, editRect, "Edit Level", enabled: _levelKeys.Count > 0))
+            LoadSelectedLevel();
+        x += 120;
+
+        var saveRect = new Rectangle(x, y, 90, 32);
+        if (Widgets.Button(sb, ui, saveRect, "Save", enabled: _level is not null))
+            Save();
+        x += 100;
+
+        var newRect = new Rectangle(x, y, 120, 32);
+        if (Widgets.Button(sb, ui, newRect, "New Level"))
+            CreateNewLevel();
+
+        var togglesX = rect.Right - 240;
+        _showColliders = Widgets.Checkbox(sb, ui, new Rectangle(togglesX, y, 120, 24), "Colliders (F1)", _showColliders);
+        _showGrid = Widgets.Checkbox(sb, ui, new Rectangle(togglesX + 120, y, 100, 24), "Grid (F2)", _showGrid);
+
+        if (_level is null)
+        {
+            Widgets.Label(sb, ui, new Vector2(newRect.Right + 20, y + 6), "No level loaded", new Color(200, 180, 180));
+        }
+        else
+        {
+            Widgets.Label(sb, ui, new Vector2(newRect.Right + 20, y + 6), $"Editing: {_loadedLevelKey}");
+        }
+    }
+
+    private void DrawLeftPanel(SpriteBatch sb, UiContext ui, Rectangle rect)
+    {
+        ui.Primitives.FillRect(sb, rect, new Color(24, 24, 28));
+        ui.Primitives.DrawRect(sb, rect, new Color(60, 60, 66));
+
+        var pad = 10;
+        var y = rect.Y + pad;
+
+        Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), "Tiles");
+        y += 24;
+
+        var tilesRect = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, (rect.Height - pad * 3) / 2 - 20);
+        var tileNames = _tileAssets.Select(a => a.RelativeTexturePath).ToList();
+        var newIndex = Widgets.ListBox(sb, ui, tilesRect, tileNames, _tileAssetIndex, scroll: ref _tileScroll, itemHeight: 22);
+        if (newIndex != _tileAssetIndex)
+        {
+            _tileAssetIndex = newIndex;
+            _objectAssetIndex = -1;
+            _activeBrush = (_tileAssetIndex >= 0 && _tileAssetIndex < _tileAssets.Count) ? _tileAssets[_tileAssetIndex] : null;
+        }
+
+        y = tilesRect.Bottom + pad;
+        Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), "Objects");
+        y += 24;
+
+        var objectsRect = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, rect.Bottom - y - pad);
+        var objNames = _objectAssets.Select(a => a.RelativeTexturePath).ToList();
+        newIndex = Widgets.ListBox(sb, ui, objectsRect, objNames, _objectAssetIndex, scroll: ref _objectScroll, itemHeight: 22);
+        if (newIndex != _objectAssetIndex)
+        {
+            _objectAssetIndex = newIndex;
+            _tileAssetIndex = -1;
+            _activeBrush = (_objectAssetIndex >= 0 && _objectAssetIndex < _objectAssets.Count) ? _objectAssets[_objectAssetIndex] : null;
+        }
+    }
+
+    private void DrawRightPanel(SpriteBatch sb, UiContext ui, Rectangle rect)
+    {
+        ui.Primitives.FillRect(sb, rect, new Color(24, 24, 28));
+        ui.Primitives.DrawRect(sb, rect, new Color(60, 60, 66));
+
+        var pad = 10;
+        var x = (float)(rect.X + pad);
+        var y = (float)(rect.Y + pad);
+
+        Widgets.Label(sb, ui, new Vector2(x, y), "Inspector");
+        y += 28;
+
+        if (_selectedEntity is null)
+        {
+            Widgets.Label(sb, ui, new Vector2(x, y), "(none)", new Color(180, 180, 180));
+            return;
+        }
+
+        // Keep buffers in sync if not currently editing.
+        SyncInspectorBuffersIfNeeded(ui);
+
+        y = DrawNumberField(sb, ui, x, y, "Pos X", ref _posX, v => SetSelectedPosition(x: v));
+        y = DrawNumberField(sb, ui, x, y, "Pos Y", ref _posY, v => SetSelectedPosition(y: v));
+
+        y += 8;
+        y = DrawNumberField(sb, ui, x, y, "Col X", ref _colX, v => SetSelectedCollider(x: (int)MathF.Round(v)));
+        y = DrawNumberField(sb, ui, x, y, "Col Y", ref _colY, v => SetSelectedCollider(y: (int)MathF.Round(v)));
+        y = DrawNumberField(sb, ui, x, y, "Col W", ref _colW, v => SetSelectedCollider(w: Math.Max(1, (int)MathF.Round(v))));
+        y = DrawNumberField(sb, ui, x, y, "Col H", ref _colH, v => SetSelectedCollider(h: Math.Max(1, (int)MathF.Round(v))));
+
+        y += 8;
+        var isTrigger = _selectedEntity.IsTrigger;
+        var newTrigger = Widgets.Checkbox(sb, ui, new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24), "IsTrigger", isTrigger);
+        if (newTrigger != isTrigger)
+            _selectedEntity.IsTrigger = newTrigger;
+
+        y += 34;
+        Widgets.Label(sb, ui, new Vector2(x, y), $"Texture: {_selectedEntity.TexturePath}", new Color(180, 180, 180));
+    }
+
+    private float DrawNumberField(SpriteBatch sb, UiContext ui, float x, float y, string label, ref string buffer, Action<float> onCommit)
+    {
+        Widgets.Label(sb, ui, new Vector2(x, y + 6), label);
+        var rect = new Rectangle((int)(x + 70), (int)y, 140, 26);
+        Widgets.TextBox(sb, ui, rect, ref buffer, out var committed);
+        if (committed && float.TryParse(buffer, out var v))
+            onCommit(v);
+        return y + 32;
+    }
+
+    private void DrawCanvas(SpriteBatch sb, UiContext ui, Rectangle rect)
+    {
+        ui.Primitives.FillRect(sb, rect, new Color(20, 20, 24));
+        ui.Primitives.DrawRect(sb, rect, new Color(60, 60, 66));
+
+        if (_level is null || _textures is null)
+        {
+            Widgets.Label(sb, ui, new Vector2(rect.X + 12, rect.Y + 12), "Select a level and click Edit Level.");
+            return;
+        }
+
+        // Background (optional)
+        if (_backgroundAssets.Count > 0)
+        {
+            var bgTex = _textures.GetOrLoad(_backgroundAssets[0].AbsoluteFilePath);
+            sb.Draw(bgTex, rect.Location.ToVector2() - _camera.Position, Color.White);
+        }
+
+        if (_showGrid)
+            DrawGrid(sb, rect);
+
+        // Entities
+        DrawEntities(sb, rect);
+
+        if (_showColliders)
+            DrawColliders(sb, rect);
+
+        // Brush preview
+        DrawBrushPreview(sb, rect);
+
+        // Selection outline
+        if (_selectedEntity is not null)
+        {
+            var screenRect = WorldRectToScreen(_selectedEntity.Collider, rect);
+            ui.Primitives.DrawRect(sb, screenRect, new Color(240, 240, 255), 2);
+
+            if (_showColliders)
+                DrawColliderHandles(sb, ui, rect, _selectedEntity.Collider);
+        }
+
+        // Status
+        var mouseWorld = _camera.ScreenToWorld(_input.MousePositionVector2(), rect);
+        var snap = Snap(mouseWorld);
+        Widgets.Label(sb, ui, new Vector2(rect.X + 8, rect.Bottom - 24), $"Mouse: {snap.X:0},{snap.Y:0}  Cam: {_camera.Position.X:0},{_camera.Position.Y:0}", new Color(170, 170, 170));
+    }
+
+    private void DrawGrid(SpriteBatch sb, Rectangle canvas)
+    {
+        if (_primitives is null)
+            return;
+
+        var topLeftWorld = _camera.ScreenToWorld(new Vector2(canvas.X, canvas.Y), canvas);
+        var bottomRightWorld = _camera.ScreenToWorld(new Vector2(canvas.Right, canvas.Bottom), canvas);
+
+        var startX = (int)MathF.Floor(topLeftWorld.X / GridSize) * GridSize;
+        var startY = (int)MathF.Floor(topLeftWorld.Y / GridSize) * GridSize;
+
+        var endX = (int)MathF.Ceiling(bottomRightWorld.X / GridSize) * GridSize;
+        var endY = (int)MathF.Ceiling(bottomRightWorld.Y / GridSize) * GridSize;
+
+        var color = new Color(40, 40, 46);
+        for (var x = startX; x <= endX; x += GridSize)
+        {
+            var a = _camera.WorldToScreen(new Vector2(x, topLeftWorld.Y), canvas);
+            var b = _camera.WorldToScreen(new Vector2(x, bottomRightWorld.Y), canvas);
+            _primitives.DrawLine(sb, a, b, color, 1f);
+        }
+
+        for (var y = startY; y <= endY; y += GridSize)
+        {
+            var a = _camera.WorldToScreen(new Vector2(topLeftWorld.X, y), canvas);
+            var b = _camera.WorldToScreen(new Vector2(bottomRightWorld.X, y), canvas);
+            _primitives.DrawLine(sb, a, b, color, 1f);
+        }
+    }
+
+    private void DrawEntities(SpriteBatch sb, Rectangle canvas)
+    {
+        if (_textures is null || _level is null)
+            return;
+
+        foreach (var t in _level.Tiles)
+            DrawEntity(sb, canvas, t);
+        foreach (var o in _level.Objects)
+            DrawEntity(sb, canvas, o);
+    }
+
+    private void DrawEntity(SpriteBatch sb, Rectangle canvas, PlacedEntity e)
+    {
+        if (_textures is null || _loadedLevelKey is null)
+            return;
+
+        var absolute = ResolveTextureAbsolutePath(_loadedLevelKey, e.TexturePath);
+        if (!File.Exists(absolute))
+            return;
+
+        var tex = _textures.GetOrLoad(absolute);
+        var screenPos = _camera.WorldToScreen(e.Position, canvas);
+        sb.Draw(tex, screenPos, Color.White);
+    }
+
+    private void DrawColliders(SpriteBatch sb, Rectangle canvas)
+    {
+        if (_level is null || _primitives is null)
+            return;
+
+        var col = new Color(255, 200, 80, 140);
+        foreach (var e in _level.Tiles.Cast<PlacedEntity>().Concat(_level.Objects))
+        {
+            var r = WorldRectToScreen(e.Collider, canvas);
+            _primitives.DrawRect(sb, r, col, 2);
+        }
+    }
+
+    private void DrawBrushPreview(SpriteBatch sb, Rectangle canvas)
+    {
+        if (_activeBrush is null || _textures is null)
+            return;
+
+        if (!canvas.Contains(_input.MousePosition))
+            return;
+
+        var mouseWorld = _camera.ScreenToWorld(_input.MousePositionVector2(), canvas);
+        var pos = Snap(mouseWorld);
+
+        var tex = _textures.GetOrLoad(_activeBrush.AbsoluteFilePath);
+        var screenPos = _camera.WorldToScreen(pos, canvas);
+        sb.Draw(tex, screenPos, Color.White * 0.6f);
+    }
+
+    private void DrawColliderHandles(SpriteBatch sb, UiContext ui, Rectangle canvas, Rectangle collider)
+    {
+        var r = WorldRectToScreen(collider, canvas);
+        foreach (var h in GetHandleRects(r))
+        {
+            ui.Primitives.FillRect(sb, h, new Color(240, 240, 255));
+            ui.Primitives.DrawRect(sb, h, new Color(40, 40, 48));
+        }
+    }
+
+    private void UpdateCanvasInteractions()
+    {
+        if (_gd is null)
+            return;
+
+        var w = _gd.Viewport.Width;
+        var h = _gd.Viewport.Height;
+        var topBar = new Rectangle(0, 0, w, 48);
+        var leftPanel = new Rectangle(0, topBar.Bottom, 300, h - topBar.Height);
+        var rightPanel = new Rectangle(w - 340, topBar.Bottom, 340, h - topBar.Height);
+        var canvas = new Rectangle(leftPanel.Right, topBar.Bottom, w - leftPanel.Width - rightPanel.Width, h - topBar.Height);
+
+        // Camera panning (middle mouse drag)
+        if (_input.MiddlePressed && canvas.Contains(_input.MousePosition))
+        {
+            _panStartScreen = _input.MousePosition;
+            _panStartCamera = _camera.Position;
+        }
+        if (!_input.MiddleDown)
+        {
+            _panStartScreen = null;
+        }
+        if (_panStartScreen.HasValue && _input.MiddleDown)
+        {
+            var delta = _input.MousePosition - _panStartScreen.Value;
+            _camera.Position = _panStartCamera - new Vector2(delta.X, delta.Y);
+            return;
+        }
+
+        if (_level is null)
+            return;
+
+        if (!canvas.Contains(_input.MousePosition))
+            return;
+
+        var mouseWorld = _camera.ScreenToWorld(_input.MousePositionVector2(), canvas);
+
+        // Collider handle dragging
+        if (_selectedEntity is not null && _showColliders)
+        {
+            var handle = HitTestHandle(_selectedEntity.Collider, canvas, _input.MousePosition);
+            if (_activeHandle == ColliderHandle.None && _input.LeftPressed && handle != ColliderHandle.None)
+            {
+                _activeHandle = handle;
+                _handleStartCollider = _selectedEntity.Collider;
+                _handleStartMouseWorld = mouseWorld;
+                _draggingEntity = false;
+                return;
+            }
+
+            if (_activeHandle != ColliderHandle.None)
+            {
+                if (!_input.LeftDown)
+                {
+                    _activeHandle = ColliderHandle.None;
+                }
+                else
+                {
+                    ApplyHandleDrag(mouseWorld);
+                }
+
+                return;
+            }
+        }
+
+        // Entity dragging
+        if (_selectedEntity is not null)
+        {
+            if (_input.LeftPressed)
+            {
+                var hit = HitTestEntity(mouseWorld);
+                if (ReferenceEquals(hit, _selectedEntity))
+                {
+                    _draggingEntity = true;
+                    _dragOffset = mouseWorld - _selectedEntity.Position;
+                    return;
+                }
+            }
+
+            if (_draggingEntity)
+            {
+                if (!_input.LeftDown)
+                {
+                    _draggingEntity = false;
+                }
+                else
+                {
+                    var newPos = Snap(mouseWorld - _dragOffset);
+                    var delta = newPos - _selectedEntity.Position;
+                    _selectedEntity.Position = newPos;
+                    _selectedEntity.Collider = new Rectangle(
+                        _selectedEntity.Collider.X + (int)delta.X,
+                        _selectedEntity.Collider.Y + (int)delta.Y,
+                        _selectedEntity.Collider.Width,
+                        _selectedEntity.Collider.Height);
+                }
+
+                return;
+            }
+        }
+
+        // Selection / placement
+        if (_input.LeftPressed)
+        {
+            var hit = HitTestEntity(mouseWorld);
+            if (hit is not null)
+            {
+                SelectEntity(hit);
+                return;
+            }
+
+            if (_activeBrush is not null)
+            {
+                PlaceEntity(mouseWorld);
+            }
+            else
+            {
+                _selectedEntity = null;
+            }
+        }
+
+        if (_input.RightPressed)
+        {
+            var hit = HitTestEntity(mouseWorld);
+            if (hit is not null)
+                SelectEntity(hit);
+            else
+                _selectedEntity = null;
+        }
+    }
+
+    private void ApplyHandleDrag(Vector2 mouseWorld)
+    {
+        if (_selectedEntity is null)
+            return;
+
+        var start = _handleStartCollider;
+        var dx = (int)MathF.Round(mouseWorld.X - _handleStartMouseWorld.X);
+        var dy = (int)MathF.Round(mouseWorld.Y - _handleStartMouseWorld.Y);
+
+        var x = start.X;
+        var y = start.Y;
+        var w = start.Width;
+        var h = start.Height;
+
+        switch (_activeHandle)
+        {
+            case ColliderHandle.TopLeft:
+                x = start.X + dx;
+                y = start.Y + dy;
+                w = start.Width - dx;
+                h = start.Height - dy;
+                break;
+            case ColliderHandle.TopRight:
+                y = start.Y + dy;
+                w = start.Width + dx;
+                h = start.Height - dy;
+                break;
+            case ColliderHandle.BottomLeft:
+                x = start.X + dx;
+                w = start.Width - dx;
+                h = start.Height + dy;
+                break;
+            case ColliderHandle.BottomRight:
+                w = start.Width + dx;
+                h = start.Height + dy;
+                break;
+        }
+
+        w = Math.Max(1, w);
+        h = Math.Max(1, h);
+        _selectedEntity.Collider = new Rectangle(x, y, w, h);
+    }
+
+    private void PlaceEntity(Vector2 mouseWorld)
+    {
+        if (_level is null || _activeBrush is null || _textures is null)
+            return;
+
+        var pos = Snap(mouseWorld);
+        var tex = _textures.GetOrLoad(_activeBrush.AbsoluteFilePath);
+        var collider = new Rectangle((int)pos.X, (int)pos.Y, tex.Width, tex.Height);
+
+        PlacedEntity entity = _activeBrush.Kind switch
+        {
+            AssetKind.Tile => new PlacedTile(_activeBrush.RelativeTexturePath, pos, collider, false),
+            AssetKind.Object => new PlacedObject(_activeBrush.RelativeTexturePath, pos, collider, false),
+            _ => new PlacedObject(_activeBrush.RelativeTexturePath, pos, collider, false)
+        };
+
+        if (entity is PlacedTile tile)
+            _level.Tiles.Add(tile);
+        else if (entity is PlacedObject obj)
+            _level.Objects.Add(obj);
+
+        SelectEntity(entity);
+    }
+
+    private PlacedEntity? HitTestEntity(Vector2 mouseWorld)
+    {
+        if (_level is null)
+            return null;
+
+        var p = new Point((int)MathF.Floor(mouseWorld.X), (int)MathF.Floor(mouseWorld.Y));
+
+        // Objects on top of tiles.
+        for (var i = _level.Objects.Count - 1; i >= 0; i--)
+        {
+            if (_level.Objects[i].Collider.Contains(p))
+                return _level.Objects[i];
+        }
+
+        for (var i = _level.Tiles.Count - 1; i >= 0; i--)
+        {
+            if (_level.Tiles[i].Collider.Contains(p))
+                return _level.Tiles[i];
+        }
+
+        return null;
+    }
+
+    private ColliderHandle HitTestHandle(Rectangle colliderWorld, Rectangle canvas, Point mouseScreen)
+    {
+        var r = WorldRectToScreen(colliderWorld, canvas);
+        var handles = GetHandleRects(r);
+        if (handles[0].Contains(mouseScreen)) return ColliderHandle.TopLeft;
+        if (handles[1].Contains(mouseScreen)) return ColliderHandle.TopRight;
+        if (handles[2].Contains(mouseScreen)) return ColliderHandle.BottomLeft;
+        if (handles[3].Contains(mouseScreen)) return ColliderHandle.BottomRight;
+        return ColliderHandle.None;
+    }
+
+    private static Rectangle[] GetHandleRects(Rectangle screenRect)
+    {
+        const int s = 10;
+        return
+        [
+            new Rectangle(screenRect.Left - s / 2, screenRect.Top - s / 2, s, s),
+            new Rectangle(screenRect.Right - s / 2, screenRect.Top - s / 2, s, s),
+            new Rectangle(screenRect.Left - s / 2, screenRect.Bottom - s / 2, s, s),
+            new Rectangle(screenRect.Right - s / 2, screenRect.Bottom - s / 2, s, s),
+        ];
+    }
+
+    private void SelectEntity(PlacedEntity entity)
+    {
+        _selectedEntity = entity;
+        _draggingEntity = false;
+        _activeHandle = ColliderHandle.None;
+
+        _posX = entity.Position.X.ToString("0.##");
+        _posY = entity.Position.Y.ToString("0.##");
+        _colX = entity.Collider.X.ToString();
+        _colY = entity.Collider.Y.ToString();
+        _colW = entity.Collider.Width.ToString();
+        _colH = entity.Collider.Height.ToString();
+    }
+
+    private void DeleteSelectedEntity()
+    {
+        if (_level is null || _selectedEntity is null)
+            return;
+
+        if (_selectedEntity is PlacedTile tile)
+            _level.Tiles.Remove(tile);
+        else if (_selectedEntity is PlacedObject obj)
+            _level.Objects.Remove(obj);
+
+        _selectedEntity = null;
+    }
+
+    private void Save()
+    {
+        if (_level is null || _loadedLevelKey is null)
+            return;
+
+        var path = _paths.GetLevelJsonPath(_loadedLevelKey);
+        _serializer.SaveToFile(_level, path);
+    }
+
+    private void CreateNewLevel()
+    {
+        if (_levelCreation is null)
+            return;
+
+        var newKey = _levelCreation.CreateNextBattlegroundLevel();
+        RefreshLevels();
+
+        _selectedLevelIndex = Math.Max(0, _levelKeys.FindIndex(k => string.Equals(k, newKey, StringComparison.OrdinalIgnoreCase)));
+        LoadSelectedLevel();
+    }
+
+    private void RefreshLevels()
+    {
+        _levelKeys = _levelDiscovery?.DiscoverLevelKeys().ToList() ?? new List<string>();
+        if (_selectedLevelIndex >= _levelKeys.Count)
+            _selectedLevelIndex = Math.Max(0, _levelKeys.Count - 1);
+    }
+
+    private void LoadSelectedLevel()
+    {
+        if (_assetDiscovery is null || _levelKeys.Count == 0)
+            return;
+
+        _selectedEntity = null;
+        _activeHandle = ColliderHandle.None;
+        _draggingEntity = false;
+
+        var levelKey = _levelKeys[Math.Clamp(_selectedLevelIndex, 0, _levelKeys.Count - 1)];
+        var jsonPath = _paths.GetLevelJsonPath(levelKey);
+        _level = _serializer.LoadFromFile(jsonPath);
+        _loadedLevelKey = levelKey;
+
+        var assets = _assetDiscovery.DiscoverAssets(levelKey);
+        _tileAssets = assets.Tiles;
+        _objectAssets = assets.Objects;
+        _backgroundAssets = assets.Backgrounds;
+
+        _tileAssetIndex = -1;
+        _objectAssetIndex = -1;
+        _activeBrush = null;
+
+        _camera.Position = Vector2.Zero;
+    }
+
+    private string ResolveTextureAbsolutePath(string levelKey, string texturePath)
+    {
+        // texturePath is relative to the level asset folder, example: "Tiles/Grass"
+        var levelRoot = _paths.GetLevelAssetsRoot(levelKey);
+
+        var rel = texturePath.Replace('/', Path.DirectorySeparatorChar);
+        var basePath = Path.Combine(levelRoot, rel);
+
+        // Try common extensions.
+        foreach (var ext in new[] { ".png", ".jpg", ".jpeg", ".bmp" })
+        {
+            var p = basePath + ext;
+            if (File.Exists(p))
+                return p;
+        }
+
+        return basePath + ".png";
+    }
+
+    private static Vector2 Snap(Vector2 world)
+    {
+        var x = (float)Math.Floor(world.X / GridSize) * GridSize;
+        var y = (float)Math.Floor(world.Y / GridSize) * GridSize;
+        return new Vector2(x, y);
+    }
+
+    private Rectangle WorldRectToScreen(Rectangle worldRect, Rectangle canvas)
+    {
+        var topLeft = _camera.WorldToScreen(new Vector2(worldRect.X, worldRect.Y), canvas);
+        return new Rectangle((int)topLeft.X, (int)topLeft.Y, worldRect.Width, worldRect.Height);
+    }
+
+    private void SyncInspectorBuffersIfNeeded(UiContext ui)
+    {
+        if (_selectedEntity is null)
+            return;
+
+        // If a textbox is focused we avoid overwriting its text mid-edit.
+        if (ui.FocusedControl is not null)
+            return;
+
+        _posX = _selectedEntity.Position.X.ToString("0.##");
+        _posY = _selectedEntity.Position.Y.ToString("0.##");
+        _colX = _selectedEntity.Collider.X.ToString();
+        _colY = _selectedEntity.Collider.Y.ToString();
+        _colW = _selectedEntity.Collider.Width.ToString();
+        _colH = _selectedEntity.Collider.Height.ToString();
+    }
+
+    private void SetSelectedPosition(float? x = null, float? y = null)
+    {
+        if (_selectedEntity is null)
+            return;
+
+        var newPos = new Vector2(x ?? _selectedEntity.Position.X, y ?? _selectedEntity.Position.Y);
+        var delta = newPos - _selectedEntity.Position;
+
+        _selectedEntity.Position = newPos;
+        _selectedEntity.Collider = new Rectangle(
+            _selectedEntity.Collider.X + (int)MathF.Round(delta.X),
+            _selectedEntity.Collider.Y + (int)MathF.Round(delta.Y),
+            _selectedEntity.Collider.Width,
+            _selectedEntity.Collider.Height);
+    }
+
+    private void SetSelectedCollider(int? x = null, int? y = null, int? w = null, int? h = null)
+    {
+        if (_selectedEntity is null)
+            return;
+
+        var c = _selectedEntity.Collider;
+        _selectedEntity.Collider = new Rectangle(x ?? c.X, y ?? c.Y, w ?? c.Width, h ?? c.Height);
+    }
+
+    public void Dispose()
+    {
+        _textures?.Dispose();
+        _primitives?.Dispose();
+    }
+}

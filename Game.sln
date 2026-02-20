@@ -4,6 +4,8 @@ VisualStudioVersion = 17.5.2.0
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Kill the brainrot", "Game.csproj", "{A6A0F70B-90E6-4289-031F-FE87A1CE369C}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LevelEditor", "LevelEditor\LevelEditor.csproj", "{F4F97E59-1E7C-4F6E-9AA5-6F55D6D29C0B}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -14,6 +16,10 @@ Global
 		{A6A0F70B-90E6-4289-031F-FE87A1CE369C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A6A0F70B-90E6-4289-031F-FE87A1CE369C}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A6A0F70B-90E6-4289-031F-FE87A1CE369C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F4F97E59-1E7C-4F6E-9AA5-6F55D6D29C0B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F4F97E59-1E7C-4F6E-9AA5-6F55D6D29C0B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F4F97E59-1E7C-4F6E-9AA5-6F55D6D29C0B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F4F97E59-1E7C-4F6E-9AA5-6F55D6D29C0B}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

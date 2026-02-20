@@ -18,6 +18,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Prevent the game project from compiling editor sources (SDK default globs include all subfolders). -->
+    <Compile Remove="LevelEditor\**\*.cs" />
+    <Compile Remove="LevelEditor\obj\**\*.cs" />
+    <Compile Remove="LevelEditor\bin\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Content Include="Content\**\*.*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

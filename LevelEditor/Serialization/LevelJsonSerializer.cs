@@ -1,0 +1,94 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using KillTheBrainrot.LevelEditor.Models;
+using Microsoft.Xna.Framework;
+
+namespace KillTheBrainrot.LevelEditor.Serialization;
+
+public sealed class LevelJsonSerializer
+{
+    private readonly JsonSerializerOptions _options = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        PropertyNamingPolicy = null
+    };
+
+    public LevelModel LoadFromFile(string jsonPath)
+    {
+        var json = File.ReadAllText(jsonPath);
+        var dto = JsonSerializer.Deserialize<LevelFileDto>(json, _options)
+            ?? throw new InvalidOperationException($"Failed to parse level JSON: {jsonPath}");
+
+        var model = new LevelModel
+        {
+            LevelOrder = dto.LevelOrder,
+            LevelName = dto.LevelName,
+            LevelBackground = dto.LevelBackground,
+            LevelMusic = dto.LevelMusic,
+        };
+
+        if (dto.EnemiesToKill is not null)
+        {
+            foreach (var enemy in dto.EnemiesToKill)
+                model.EnemiesToKill.Add(new EnemyToKill(enemy.EnemyId, enemy.Count));
+        }
+
+        if (dto.Tiles is not null)
+        {
+            foreach (var e in dto.Tiles)
+                model.Tiles.Add(ToTile(e));
+        }
+
+        if (dto.Objects is not null)
+        {
+            foreach (var e in dto.Objects)
+                model.Objects.Add(ToObject(e));
+        }
+
+        return model;
+    }
+
+    public void SaveToFile(LevelModel level, string jsonPath)
+    {
+        var dto = new LevelFileDto
+        {
+            LevelOrder = level.LevelOrder,
+            LevelName = level.LevelName,
+            LevelBackground = level.LevelBackground,
+            LevelMusic = level.LevelMusic,
+            EnemiesToKill = level.EnemiesToKill.Select(e => new EnemyToKillDto { EnemyId = e.EnemyId, Count = e.Count }).ToList(),
+            Tiles = level.Tiles.Select(ToDto).ToList(),
+            Objects = level.Objects.Select(ToDto).ToList(),
+        };
+
+        var json = JsonSerializer.Serialize(dto, _options);
+        Directory.CreateDirectory(Path.GetDirectoryName(jsonPath) ?? ".");
+        File.WriteAllText(jsonPath, json);
+    }
+
+    private static PlacedTile ToTile(PlacedEntityDto dto)
+    {
+        var pos = new Vector2(dto.Position.X, dto.Position.Y);
+        var col = new Microsoft.Xna.Framework.Rectangle(dto.Collider.X, dto.Collider.Y, dto.Collider.Width, dto.Collider.Height);
+        return new PlacedTile(dto.TexturePath, pos, col, dto.IsTrigger);
+    }
+
+    private static PlacedObject ToObject(PlacedEntityDto dto)
+    {
+        var pos = new Vector2(dto.Position.X, dto.Position.Y);
+        var col = new Microsoft.Xna.Framework.Rectangle(dto.Collider.X, dto.Collider.Y, dto.Collider.Width, dto.Collider.Height);
+        return new PlacedObject(dto.TexturePath, pos, col, dto.IsTrigger);
+    }
+
+    private static PlacedEntityDto ToDto(PlacedEntity e)
+    {
+        return new PlacedEntityDto
+        {
+            TexturePath = e.TexturePath,
+            Position = new PositionDto { X = e.Position.X, Y = e.Position.Y },
+            Collider = new ColliderDto { X = e.Collider.X, Y = e.Collider.Y, Width = e.Collider.Width, Height = e.Collider.Height },
+            IsTrigger = e.IsTrigger
+        };
+    }
+}
