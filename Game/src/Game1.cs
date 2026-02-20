@@ -123,6 +123,9 @@ public class Game1 : Game
     {
         _inputService.Update();
 
+        // Ensure camera uses the active viewport (resolution/window-mode can change at runtime).
+        _camera?.SetViewport(GraphicsDevice.Viewport);
+
         ApplyMaxFramerateIfNeeded();
 
         if (_graphics.SynchronizeWithVerticalRetrace != _settings.VSync)

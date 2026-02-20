@@ -107,6 +107,10 @@ public sealed class PlayingState : IGameState
 
         _levelWorldBounds = ComputeLevelWorldBounds();
 
+        // Match LevelEditor rendering: authoring pixels are treated as 1:1 on screen.
+        // The runtime world uses a uniform scale (WorldRenderScale) so we zoom out accordingly.
+        _context.Camera.SetZoom(1f / WorldRenderScale);
+
         _hudFont?.Dispose();
         _hudFont = new PixelFont(_context.GraphicsDevice);
         _hud = new HudRenderer(_hudFont, _context.Localization);
@@ -165,6 +169,9 @@ public sealed class PlayingState : IGameState
 
     public void OnExit()
     {
+        // Reset zoom so other states (menus) behave normally.
+        _context.Camera.SetZoom(1f);
+
         if (_world != null)
         {
             _world.ScoreAwarded -= OnScoreAwarded;
@@ -309,7 +316,8 @@ public sealed class PlayingState : IGameState
         if (_background != null)
         {
             spriteBatch.Begin(samplerState: SamplerState.PointClamp);
-            _background.Draw(spriteBatch, _context.Camera.Position);
+            // Convert runtime world units -> authoring pixels for parallax offsets.
+            _background.Draw(spriteBatch, _context.Camera.Position * _context.Camera.Zoom);
             spriteBatch.End();
         }
 
@@ -816,6 +824,7 @@ public sealed class PlayingState : IGameState
 
         var viewport = _context.GraphicsDevice.Viewport;
         var cam = _context.Camera.Position;
+        var zoom = _context.Camera.Zoom <= 0f ? 1f : _context.Camera.Zoom;
 
         var texW = _floorTileTexture.Width;
         var texH = _floorTileTexture.Height;
@@ -835,7 +844,9 @@ public sealed class PlayingState : IGameState
         var tileTopY = _floorSurfaceY - scaledH;
 
         var startX = (int)MathF.Floor((cam.X - 0f) / scaledW) - 2;
-        var endX = (int)MathF.Floor((cam.X + viewport.Width) / scaledW) + 2;
+        // Viewport size is in screen pixels; convert to world units under camera zoom.
+        var visibleWorldWidth = viewport.Width / zoom;
+        var endX = (int)MathF.Floor((cam.X + visibleWorldWidth) / scaledW) + 2;
 
         for (var x = startX; x <= endX; x++)
         {

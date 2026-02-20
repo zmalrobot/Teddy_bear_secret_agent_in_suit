@@ -9,13 +9,14 @@ namespace BlipBlopClone.Core.Camera;
 /// </summary>
 public sealed class Camera2D
 {
-    private readonly Viewport _viewport;
+    private Viewport _viewport;
     private Vector2 _position;
     private Vector2 _target;
     private float _smoothness;
     private readonly ScreenShake _shake;
     private float _focusX = 0.5f;
     private float _focusY = 0.75f;
+    private float _zoom = 1f;
 
     /// <param name="smoothness">Higher values converge faster. Typical range: 6-14.</param>
     public Camera2D(Viewport viewport, float smoothness = 10f, ScreenShake? shake = null)
@@ -27,15 +28,47 @@ public sealed class Camera2D
 
     public Vector2 Position => _position;
 
+    /// <summary>
+    /// Render zoom applied by the camera view matrix.
+    /// 1 = no scaling; 0.5 = zoomed out (show more world); 2 = zoomed in.
+    /// </summary>
+    public float Zoom => _zoom;
+
+    public void SetZoom(float zoom)
+    {
+        // Keep a sensible range; extreme zooms make clamp math unstable.
+        if (float.IsNaN(zoom) || float.IsInfinity(zoom))
+        {
+            return;
+        }
+
+        _zoom = Math.Clamp(zoom, 0.05f, 10f);
+    }
+
+    public void SetViewport(Viewport viewport)
+    {
+        // Viewport is a struct; updating it lets the camera react to resolution changes.
+        if (_viewport.Width == viewport.Width && _viewport.Height == viewport.Height && _viewport.X == viewport.X && _viewport.Y == viewport.Y)
+        {
+            return;
+        }
+
+        _viewport = viewport;
+    }
+
     public Matrix GetViewMatrix()
     {
         var totalPosition = _position + _shake.Offset;
-        return Matrix.CreateTranslation(new Vector3(-totalPosition, 0f));
+        return Matrix.CreateTranslation(new Vector3(-totalPosition, 0f))
+            * Matrix.CreateScale(_zoom, _zoom, 1f);
     }
 
     public void SetTarget(Vector2 target)
     {
-        _target = new Vector2(target.X - _viewport.Width * _focusX, target.Y - _viewport.Height * _focusY);
+        var zoom = _zoom <= 0f ? 1f : _zoom;
+        var viewW = _viewport.Width / zoom;
+        var viewH = _viewport.Height / zoom;
+        _target = new Vector2(target.X - viewW * _focusX, target.Y - viewH * _focusY);
     }
 
     /// <summary>
@@ -81,8 +114,12 @@ public sealed class Camera2D
     /// </summary>
     public void ClampToWorldBounds(Rectangle worldBounds)
     {
-        var maxX = Math.Max(worldBounds.Left, worldBounds.Right - _viewport.Width);
-        var maxY = Math.Max(worldBounds.Top, worldBounds.Bottom - _viewport.Height);
+        var zoom = _zoom <= 0f ? 1f : _zoom;
+        var viewW = _viewport.Width / zoom;
+        var viewH = _viewport.Height / zoom;
+
+        var maxX = Math.Max(worldBounds.Left, worldBounds.Right - viewW);
+        var maxY = Math.Max(worldBounds.Top, worldBounds.Bottom - viewH);
 
         _target = new Vector2(
             Math.Clamp(_target.X, worldBounds.Left, maxX),

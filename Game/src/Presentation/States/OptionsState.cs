@@ -634,12 +634,14 @@ public sealed class OptionsState : IGameState
                 _context.Graphics.PreferredBackBufferWidth = settings.Resolution.X;
                 _context.Graphics.PreferredBackBufferHeight = settings.Resolution.Y;
                 _context.Graphics.ApplyChanges();
+                _context.Camera.SetViewport(_context.GraphicsDevice.Viewport);
                 break;
 
             case WindowMode.Fullscreen:
                 _context.Window.IsBorderless = false;
                 _context.Graphics.IsFullScreen = true;
                 _context.Graphics.ApplyChanges();
+                _context.Camera.SetViewport(_context.GraphicsDevice.Viewport);
                 break;
 
             case WindowMode.FullscreenWindow:
@@ -649,6 +651,7 @@ public sealed class OptionsState : IGameState
                 _context.Graphics.PreferredBackBufferWidth = mode.Width;
                 _context.Graphics.PreferredBackBufferHeight = mode.Height;
                 _context.Graphics.ApplyChanges();
+                _context.Camera.SetViewport(_context.GraphicsDevice.Viewport);
                 break;
         }
     }
