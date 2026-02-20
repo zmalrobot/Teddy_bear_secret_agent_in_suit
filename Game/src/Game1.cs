@@ -34,6 +34,7 @@ public class Game1 : Game
     private int _fpsFrames;
     private int _fps;
     private int _appliedMaxFramerate;
+    private string? _rendererRuntimeLabel;
 
     public Game1()
     {
@@ -186,16 +187,57 @@ public class Game1 : Game
             }
 
             _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
+            _rendererRuntimeLabel ??= DetectRendererRuntimeLabel();
             var text = _context?.Localization.F("hud.fps", _fps) ?? $"FPS: {_fps}";
-            var size = _debugFont.MeasureString(text, 2);
+            if (!string.IsNullOrWhiteSpace(_rendererRuntimeLabel))
+            {
+                // PixelFont doesn't include '(' / ')', so keep to basic ASCII.
+                text += $" - {_rendererRuntimeLabel}";
+            }
             var viewport = GraphicsDevice.Viewport;
             var margin = 18f;
-            var pos = new Vector2(viewport.Width - size.X - margin, viewport.Height - size.Y - margin);
+            var pos = new Vector2(margin, margin);
             _debugFont.DrawString(_spriteBatch, text, pos, Color.Black, 2);
             _spriteBatch.End();
         }
 
         base.Draw(gameTime);
+    }
+
+    private string DetectRendererRuntimeLabel()
+    {
+        var backend = Program.GetCurrentRendererBackend();
+
+        // Best-effort software detection based on adapter description.
+        // (MonoGame doesn't expose a stable "backend" API across platforms, so we keep this simple.)
+        var adapterDescription = string.Empty;
+        try
+        {
+            adapterDescription = GraphicsDevice.Adapter?.Description ?? string.Empty;
+        }
+        catch
+        {
+            adapterDescription = string.Empty;
+        }
+
+        if (!string.IsNullOrWhiteSpace(adapterDescription))
+        {
+            if (adapterDescription.Contains("Microsoft Basic Render Driver", System.StringComparison.OrdinalIgnoreCase) ||
+                adapterDescription.Contains("WARP", System.StringComparison.OrdinalIgnoreCase) ||
+                adapterDescription.Contains("llvmpipe", System.StringComparison.OrdinalIgnoreCase) ||
+                adapterDescription.Contains("SwiftShader", System.StringComparison.OrdinalIgnoreCase))
+            {
+                return "Software";
+            }
+        }
+
+        return backend switch
+        {
+            RendererBackend.DirectX => "DirectX",
+            RendererBackend.OpenGL => "OpenGL",
+            RendererBackend.Software => "Software",
+            _ => "OpenGL"
+        };
     }
 
     protected override void UnloadContent()

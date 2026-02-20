@@ -106,7 +106,7 @@ public static class Program
         }
     }
 
-    private static RendererBackend GetCurrentRendererBackend()
+    internal static RendererBackend GetCurrentRendererBackend()
     {
 #if RENDERER_DIRECTX
         return RendererBackend.DirectX;
