@@ -33,7 +33,6 @@ public sealed class OptionsState : IGameState
 
     private enum Option
     {
-        Player,
         Resolution,
         WindowMode,
         Renderer,
@@ -50,7 +49,6 @@ public sealed class OptionsState : IGameState
 
     private static readonly Option[] Options =
     {
-        Option.Player,
         Option.Resolution,
         Option.WindowMode,
         Option.Renderer,
@@ -288,7 +286,6 @@ public sealed class OptionsState : IGameState
 
         return option switch
         {
-            Option.Player => $"{_context.Localization.T("options.player", "Player")}: {FormatPlayerCharacter(settings.PlayerCharacter)}",
             Option.Resolution => $"{_context.Localization.T("options.resolution", "Resolution")}: {settings.Resolution.X}x{settings.Resolution.Y}",
             Option.WindowMode => $"{_context.Localization.T("options.window", "Window")}: {FormatWindowMode(settings.WindowMode)}",
             Option.Renderer => $"{_context.Localization.T("options.renderer", "Renderer")}: {FormatRenderer(settings.Renderer)}",
@@ -311,10 +308,6 @@ public sealed class OptionsState : IGameState
 
         switch (option)
         {
-            case Option.Player:
-                settings.PlayerCharacter = NextPlayerCharacter(settings.PlayerCharacter, +1);
-                break;
-
             case Option.Resolution:
                 CycleResolution();
                 ApplyVideoSettings();
@@ -379,10 +372,6 @@ public sealed class OptionsState : IGameState
 
         switch (option)
         {
-            case Option.Player:
-                settings.PlayerCharacter = NextPlayerCharacter(settings.PlayerCharacter, direction);
-                break;
-
             case Option.Renderer:
                 settings.Renderer = NextRenderer(settings.Renderer, direction);
                 break;
@@ -596,30 +585,6 @@ public sealed class OptionsState : IGameState
         }
 
         return maxFps.ToString(System.Globalization.CultureInfo.InvariantCulture);
-    }
-
-    private static PlayerCharacter NextPlayerCharacter(PlayerCharacter current, int direction)
-    {
-        direction = direction >= 0 ? 1 : -1;
-        var value = ((int)current + direction) % 3;
-        if (value < 0)
-        {
-            value += 3;
-        }
-
-        return (PlayerCharacter)value;
-    }
-
-    private string FormatPlayerCharacter(PlayerCharacter character)
-    {
-        // Not localized on purpose; the folder/character names are part of content.
-        return character switch
-        {
-            PlayerCharacter.Biker => "Biker",
-            PlayerCharacter.Punk => "Punk",
-            PlayerCharacter.Cyborg => "Cyborg",
-            _ => "Biker"
-        };
     }
 
     private static string FormatSlider(float value)
