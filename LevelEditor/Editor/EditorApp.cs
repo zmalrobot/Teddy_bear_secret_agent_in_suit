@@ -44,6 +44,8 @@ public sealed class EditorApp : IDisposable
     private bool _showColliders = true;
     private bool _showGrid = true;
     private const int GridSize = 32;
+    private const int LevelGridTilesWide = 350;
+    private const int LevelGridTilesHigh = 30;
 
     private LevelModel? _level;
     private string? _loadedLevelKey;
@@ -170,6 +172,10 @@ public sealed class EditorApp : IDisposable
         var leftPanel = new Rectangle(0, topBar.Bottom, 300, h - topBar.Height);
         var rightPanel = new Rectangle(w - 340, topBar.Bottom, 340, h - topBar.Height);
         var canvas = new Rectangle(leftPanel.Right, topBar.Bottom, w - leftPanel.Width - rightPanel.Width, h - topBar.Height);
+
+        // Keep camera inside the fixed level grid bounds.
+        if (canvas.Width > 0 && canvas.Height > 0)
+            ClampCameraToLevelBounds(canvas);
 
         // MonoGame scissor state can behave like it's captured at Begin(),
         // so we use separate passes with the scissor rectangle set BEFORE Begin().
@@ -452,6 +458,8 @@ public sealed class EditorApp : IDisposable
 
         DrawLevelBackground(sb, rect);
 
+        DrawLevelBounds(sb, ui, rect);
+
         if (_showGrid)
             DrawGrid(sb, rect);
 
@@ -566,29 +574,51 @@ public sealed class EditorApp : IDisposable
         if (_primitives is null)
             return;
 
+        var bounds = GetLevelWorldBounds();
+
         var topLeftWorld = _camera.ScreenToWorld(new Vector2(canvas.X, canvas.Y), canvas);
         var bottomRightWorld = _camera.ScreenToWorld(new Vector2(canvas.Right, canvas.Bottom), canvas);
 
-        var startX = (int)MathF.Floor(topLeftWorld.X / GridSize) * GridSize;
-        var startY = (int)MathF.Floor(topLeftWorld.Y / GridSize) * GridSize;
+        var visibleLeft = Math.Max(bounds.Left, topLeftWorld.X);
+        var visibleTop = Math.Max(bounds.Top, topLeftWorld.Y);
+        var visibleRight = Math.Min(bounds.Right, bottomRightWorld.X);
+        var visibleBottom = Math.Min(bounds.Bottom, bottomRightWorld.Y);
 
-        var endX = (int)MathF.Ceiling(bottomRightWorld.X / GridSize) * GridSize;
-        var endY = (int)MathF.Ceiling(bottomRightWorld.Y / GridSize) * GridSize;
+        var startX = (int)MathF.Floor(visibleLeft / GridSize) * GridSize;
+        var startY = (int)MathF.Floor(visibleTop / GridSize) * GridSize;
+
+        // Clamp the grid to the fixed level bounds (0..350 tiles wide, 0..30 tiles high).
+        startX = Math.Max(bounds.Left, startX);
+        startY = Math.Max(bounds.Top, startY);
+
+        var endX = (int)MathF.Ceiling(visibleRight / GridSize) * GridSize;
+        var endY = (int)MathF.Ceiling(visibleBottom / GridSize) * GridSize;
+        endX = Math.Min(bounds.Right, endX);
+        endY = Math.Min(bounds.Bottom, endY);
 
         var color = new Color(40, 40, 46);
         for (var x = startX; x <= endX; x += GridSize)
         {
-            var a = _camera.WorldToScreen(new Vector2(x, topLeftWorld.Y), canvas);
-            var b = _camera.WorldToScreen(new Vector2(x, bottomRightWorld.Y), canvas);
+            var a = _camera.WorldToScreen(new Vector2(x, visibleTop), canvas);
+            var b = _camera.WorldToScreen(new Vector2(x, visibleBottom), canvas);
             _primitives.DrawLine(sb, a, b, color, 1f);
         }
 
         for (var y = startY; y <= endY; y += GridSize)
         {
-            var a = _camera.WorldToScreen(new Vector2(topLeftWorld.X, y), canvas);
-            var b = _camera.WorldToScreen(new Vector2(bottomRightWorld.X, y), canvas);
+            var a = _camera.WorldToScreen(new Vector2(visibleLeft, y), canvas);
+            var b = _camera.WorldToScreen(new Vector2(visibleRight, y), canvas);
             _primitives.DrawLine(sb, a, b, color, 1f);
         }
+    }
+
+    private void DrawLevelBounds(SpriteBatch sb, UiContext ui, Rectangle canvas)
+    {
+        var bounds = GetLevelWorldBounds();
+        var screen = WorldRectToScreen(bounds, canvas);
+
+        // Slightly brighter than the grid, to make the 350x30 limit obvious.
+        ui.Primitives.DrawRect(sb, screen, new Color(90, 90, 98), 2);
     }
 
     private void DrawEntities(SpriteBatch sb, Rectangle canvas)
@@ -681,6 +711,7 @@ public sealed class EditorApp : IDisposable
         {
             var delta = _input.MousePosition - _panStartScreen.Value;
             _camera.Position = _panStartCamera - new Vector2(delta.X, delta.Y);
+            ClampCameraToLevelBounds(canvas);
             return;
         }
 
@@ -1099,6 +1130,28 @@ public sealed class EditorApp : IDisposable
         var x = (float)Math.Floor(world.X / GridSize) * GridSize;
         var y = (float)Math.Floor(world.Y / GridSize) * GridSize;
         return new Vector2(x, y);
+    }
+
+    private static Rectangle GetLevelWorldBounds()
+    {
+        return new Rectangle(
+            x: 0,
+            y: 0,
+            width: LevelGridTilesWide * GridSize,
+            height: LevelGridTilesHigh * GridSize);
+    }
+
+    private void ClampCameraToLevelBounds(Rectangle canvas)
+    {
+        var bounds = GetLevelWorldBounds();
+
+        // Camera.Position is the world coordinate shown at canvas top-left.
+        var maxX = Math.Max(bounds.Left, bounds.Right - canvas.Width);
+        var maxY = Math.Max(bounds.Top, bounds.Bottom - canvas.Height);
+
+        _camera.Position = new Vector2(
+            Math.Clamp(_camera.Position.X, bounds.Left, maxX),
+            Math.Clamp(_camera.Position.Y, bounds.Top, maxY));
     }
 
     private Rectangle WorldRectToScreen(Rectangle worldRect, Rectangle canvas)
