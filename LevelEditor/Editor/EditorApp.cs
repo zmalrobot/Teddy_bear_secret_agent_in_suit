@@ -344,14 +344,14 @@ public sealed class EditorApp : IDisposable
 
         if (inspectorEnabled)
         {
-            y = DrawNumberField(sb, ui, x, y, "Pos X", ref _posX, v => SetSelectedPosition(x: v), enabled: true);
-            y = DrawNumberField(sb, ui, x, y, "Pos Y", ref _posY, v => SetSelectedPosition(y: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, "Pos X", ref _posX, v => SetSelectedPositionFromInspector(x: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, "Pos Y", ref _posY, v => SetSelectedPositionFromInspector(yBottomLeft: v), enabled: true);
 
             y += 8;
-            y = DrawNumberField(sb, ui, x, y, "Col X", ref _colX, v => SetSelectedCollider(x: (int)MathF.Round(v)), enabled: true);
-            y = DrawNumberField(sb, ui, x, y, "Col Y", ref _colY, v => SetSelectedCollider(y: (int)MathF.Round(v)), enabled: true);
-            y = DrawNumberField(sb, ui, x, y, "Col W", ref _colW, v => SetSelectedCollider(w: Math.Max(1, (int)MathF.Round(v))), enabled: true);
-            y = DrawNumberField(sb, ui, x, y, "Col H", ref _colH, v => SetSelectedCollider(h: Math.Max(1, (int)MathF.Round(v))), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, "Col X", ref _colX, v => SetSelectedColliderFromInspector(x: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, "Col Y", ref _colY, v => SetSelectedColliderFromInspector(yBottomLeft: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, "Col W", ref _colW, v => SetSelectedColliderFromInspector(w: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, "Col H", ref _colH, v => SetSelectedColliderFromInspector(h: v), enabled: true);
 
             y += 8;
             var isTrigger = _selectedEntity!.IsTrigger;
@@ -491,11 +491,12 @@ public sealed class EditorApp : IDisposable
         // Status
         var mouseWorld = _camera.ScreenToWorld(_input.MousePositionVector2(), rect);
         var snap = Snap(mouseWorld);
+        var tile = WorldToTileBottomLeft(snap);
 
         var statusY = rect.Bottom - 24;
         if (TryGetHorizontalScrollbarRects(rect, out var barRect, out _))
             statusY = barRect.Y - 24 - 6;
-        Widgets.Label(sb, ui, new Vector2(rect.X + 8, statusY), $"Mouse: {snap.X:0},{snap.Y:0}  Cam: {_camera.Position.X:0},{_camera.Position.Y:0}", new Color(170, 170, 170));
+        Widgets.Label(sb, ui, new Vector2(rect.X + 8, statusY), $"Tile: {tile.X},{tile.Y}  Cam: {_camera.Position.X:0},{_camera.Position.Y:0}", new Color(170, 170, 170));
 
         DrawHorizontalScrollbar(sb, ui, rect);
         DrawVerticalScrollbar(sb, ui, rect);
@@ -1007,6 +1008,12 @@ public sealed class EditorApp : IDisposable
                 else
                 {
                     var newPos = Snap(mouseWorld - _dragOffset);
+
+                    var bounds = GetLevelWorldBounds();
+                    newPos = new Vector2(
+                        Math.Clamp(newPos.X, bounds.Left, Math.Max(bounds.Left, bounds.Right - _selectedEntity.Collider.Width)),
+                        Math.Clamp(newPos.Y, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - _selectedEntity.Collider.Height)));
+
                     var delta = newPos - _selectedEntity.Position;
                     _selectedEntity.Position = newPos;
                     _selectedEntity.Collider = new Rectangle(
@@ -1100,6 +1107,11 @@ public sealed class EditorApp : IDisposable
 
         var pos = Snap(mouseWorld);
         var tex = _textures.GetOrLoad(_activeBrush.AbsoluteFilePath);
+
+        var bounds = GetLevelWorldBounds();
+        pos = new Vector2(
+            Math.Clamp(pos.X, bounds.Left, Math.Max(bounds.Left, bounds.Right - tex.Width)),
+            Math.Clamp(pos.Y, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - tex.Height)));
         var collider = new Rectangle((int)pos.X, (int)pos.Y, tex.Width, tex.Height);
 
         PlacedEntity entity = _activeBrush.Kind switch
@@ -1365,6 +1377,94 @@ public sealed class EditorApp : IDisposable
         return new Vector2(x, y);
     }
 
+    private static Point WorldToTileBottomLeft(Vector2 worldSnapped)
+    {
+        // World space is top-left origin (X right, Y down) for runtime compatibility.
+        // We display tile coords with (0,0) at the bottom-left of the fixed 350x30 grid.
+        var bounds = GetLevelWorldBounds();
+
+        var clampedX = Math.Clamp(worldSnapped.X, bounds.Left, Math.Max(bounds.Left, bounds.Right - GridSize));
+        var clampedY = Math.Clamp(worldSnapped.Y, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - GridSize));
+
+        var tx = (int)MathF.Floor(clampedX / GridSize);
+        var tyFromTop = (int)MathF.Floor(clampedY / GridSize);
+        var ty = (LevelGridTilesHigh - 1) - tyFromTop;
+
+        tx = Math.Clamp(tx, 0, LevelGridTilesWide - 1);
+        ty = Math.Clamp(ty, 0, LevelGridTilesHigh - 1);
+        return new Point(tx, ty);
+    }
+
+    private static float WorldYToBottomLeft(float worldY)
+    {
+        // Bottom-left Y uses the bottom row as 0, so the top row becomes (Height - GridSize).
+        // With 30 tiles at 32px: Height=960 => top row = 928.
+        var bounds = GetLevelWorldBounds();
+        return (bounds.Height - GridSize) - worldY;
+    }
+
+    private static float WorldYToBottomLeft(int worldY)
+    {
+        var bounds = GetLevelWorldBounds();
+        return (bounds.Height - GridSize) - worldY;
+    }
+
+    private static float BottomLeftYToWorld(float bottomLeftY)
+    {
+        var bounds = GetLevelWorldBounds();
+        return (bounds.Height - GridSize) - bottomLeftY;
+    }
+
+    private void SetSelectedPositionFromInspector(float? x = null, float? yBottomLeft = null)
+    {
+        if (_selectedEntity is null)
+            return;
+
+        var bounds = GetLevelWorldBounds();
+        var collider = _selectedEntity.Collider;
+
+        var desiredX = x ?? _selectedEntity.Position.X;
+        var desiredY = _selectedEntity.Position.Y;
+
+        if (yBottomLeft.HasValue)
+            desiredY = BottomLeftYToWorld(yBottomLeft.Value);
+
+        desiredX = Math.Clamp(desiredX, bounds.Left, Math.Max(bounds.Left, bounds.Right - collider.Width));
+        desiredY = Math.Clamp(desiredY, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - collider.Height));
+
+        var newPos = new Vector2(desiredX, desiredY);
+        var delta = newPos - _selectedEntity.Position;
+
+        _selectedEntity.Position = newPos;
+        _selectedEntity.Collider = new Rectangle(
+            _selectedEntity.Collider.X + (int)MathF.Round(delta.X),
+            _selectedEntity.Collider.Y + (int)MathF.Round(delta.Y),
+            _selectedEntity.Collider.Width,
+            _selectedEntity.Collider.Height);
+    }
+
+    private void SetSelectedColliderFromInspector(float? x = null, float? yBottomLeft = null, float? w = null, float? h = null)
+    {
+        if (_selectedEntity is null)
+            return;
+
+        var bounds = GetLevelWorldBounds();
+        var c = _selectedEntity.Collider;
+
+        var newW = w.HasValue ? Math.Max(1, (int)MathF.Round(w.Value)) : c.Width;
+        var newH = h.HasValue ? Math.Max(1, (int)MathF.Round(h.Value)) : c.Height;
+
+        var newX = x.HasValue ? (int)MathF.Round(x.Value) : c.X;
+        var newY = c.Y;
+        if (yBottomLeft.HasValue)
+            newY = (int)MathF.Round(BottomLeftYToWorld(yBottomLeft.Value));
+
+        newX = Math.Clamp(newX, bounds.Left, Math.Max(bounds.Left, bounds.Right - newW));
+        newY = Math.Clamp(newY, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - newH));
+
+        SetSelectedCollider(x: newX, y: newY, w: newW, h: newH);
+    }
+
     private static Rectangle GetLevelWorldBounds()
     {
         return new Rectangle(
@@ -1403,9 +1503,9 @@ public sealed class EditorApp : IDisposable
             return;
 
         _posX = _selectedEntity.Position.X.ToString("0.##");
-        _posY = _selectedEntity.Position.Y.ToString("0.##");
+        _posY = WorldYToBottomLeft(_selectedEntity.Position.Y).ToString("0.##");
         _colX = _selectedEntity.Collider.X.ToString();
-        _colY = _selectedEntity.Collider.Y.ToString();
+        _colY = WorldYToBottomLeft(_selectedEntity.Collider.Y).ToString("0.##");
         _colW = _selectedEntity.Collider.Width.ToString();
         _colH = _selectedEntity.Collider.Height.ToString();
     }
