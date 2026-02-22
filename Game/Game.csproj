@@ -6,8 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <MonoGamePlatform>DesktopGL</MonoGamePlatform>
     <AssemblyName>KillTheBrainrot</AssemblyName>
-    <AssemblyTitle>Kill the brainrot</AssemblyTitle>
-    <Product>Kill the brainrot</Product>
+    <AssemblyTitle>Teddy bear secret agent in suit</AssemblyTitle>
+    <Product>Teddy bear secret agent in suit</Product>
     <RootNamespace>BlipBlopClone</RootNamespace>
     <Version>0.0.1.6</Version>
     <DefineConstants>$(DefineConstants);RENDERER_OPENGL</DefineConstants>

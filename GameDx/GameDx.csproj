@@ -7,8 +7,8 @@
     <MonoGamePlatform>WindowsDX</MonoGamePlatform>
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>KillTheBrainrot.DX</AssemblyName>
-    <AssemblyTitle>Kill the brainrot (DirectX)</AssemblyTitle>
-    <Product>Kill the brainrot</Product>
+    <AssemblyTitle>Teddy bear secret agent in suit (DirectX)</AssemblyTitle>
+    <Product>Teddy bear secret agent in suit</Product>
     <RootNamespace>BlipBlopClone</RootNamespace>
     <Version>0.0.1.6</Version>
     <DefineConstants>$(DefineConstants);RENDERER_DIRECTX</DefineConstants>
