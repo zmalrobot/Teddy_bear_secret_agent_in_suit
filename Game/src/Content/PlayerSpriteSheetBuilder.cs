@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using BlipBlopClone.Core.Player;
 using Microsoft.Xna.Framework.Graphics;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
@@ -14,10 +15,6 @@ public static class PlayerSpriteSheetBuilder
 {
     private const int FrameWidth = 32;
     private const int FrameHeight = 64;
-
-    // Expected by Player.cs: 6 columns x 5 rows of frames.
-    private const int SheetColumns = 6;
-    private const int SheetRows = 5;
 
     public static bool TryBuildFromFolder(GraphicsDevice graphicsDevice, string spritesFolder, out Texture2D? texture)
     {
@@ -35,10 +32,14 @@ public static class PlayerSpriteSheetBuilder
 
         try
         {
-            using var sheet = new Image<Rgba32>(FrameWidth * SheetColumns, FrameHeight * SheetRows);
+            var tuning = PlayerConfigCatalog.Tuning;
+            var columns = Math.Max(1, tuning.SheetColumns);
+            var rows = Math.Max(1, tuning.SheetRows);
+
+            using var sheet = new Image<Rgba32>(FrameWidth * columns, FrameHeight * rows);
             // New images default to 0 alpha; no explicit clear needed.
 
-            if (TryBuildFromStrips(spritesFolder, sheet) || TryBuildFromNumberedFrames(spritesFolder, sheet))
+            if (TryBuildFromStrips(spritesFolder, sheet, tuning, columns, rows) || TryBuildFromNumberedFrames(spritesFolder, sheet, tuning, columns, rows))
             {
                 texture = ToTexture2D(graphicsDevice, sheet);
                 return texture != null;
@@ -54,7 +55,7 @@ public static class PlayerSpriteSheetBuilder
         }
     }
 
-    private static bool TryBuildFromStrips(string spritesFolder, Image<Rgba32> sheet)
+    private static bool TryBuildFromStrips(string spritesFolder, Image<Rgba32> sheet, PlayerTuningConfig tuning, int columns, int rows)
     {
         // Important: do NOT fall back to arbitrary PNGs here.
         // Character packs use numbered names (Idle1.png, Run1.png, ...), and should be handled by the numbered-strip loader.
@@ -77,15 +78,31 @@ public static class PlayerSpriteSheetBuilder
         using var shoot = Image.Load<Rgba32>(shootPath);
         using var death = Image.Load<Rgba32>(deathPath);
 
-        BlitRowFromStrip(sheet, idle, rowIndex: 0, requiredFrames: 4);
-        BlitRowFromStrip(sheet, walk, rowIndex: 1, requiredFrames: 6);
-        BlitRowFromStrip(sheet, jump, rowIndex: 2, requiredFrames: 6);
-        BlitRowFromStrip(sheet, shoot, rowIndex: 3, requiredFrames: 4);
-        BlitRowFromStrip(sheet, death, rowIndex: 4, requiredFrames: 6);
+        var hasJumpRow = rows >= tuning.SheetHasJumpRowMinRows;
+        var idleRow = ClampRow(tuning.SheetIdleRow, rows);
+        var locoRow = ClampRow(tuning.SheetLocomotionRow, rows);
+        var shootRow = hasJumpRow ? ClampRow(tuning.SheetShootRowWhenJumpPresent, rows) : ClampRow(tuning.SheetShootRowWhenJumpAbsent, rows);
+        var deathRow = hasJumpRow ? ClampRow(tuning.SheetDeathRowWhenJumpPresent, rows) : ClampRow(tuning.SheetDeathRowWhenJumpAbsent, rows);
+
+        var idleFrames = Math.Clamp(tuning.IdleFrameCount, 1, columns);
+        var locoFrames = Math.Clamp(tuning.LocomotionFrameCount, 1, columns);
+        var jumpFrames = Math.Clamp(tuning.JumpFrameCount, 1, columns);
+        var shootFrames = Math.Clamp(tuning.ShootFrameCount, 1, columns);
+        var deathFrames = Math.Clamp(tuning.DeathFrameCount, 1, columns);
+
+        BlitRowFromStrip(sheet, idle, rowIndex: idleRow, requiredFrames: idleFrames);
+        BlitRowFromStrip(sheet, walk, rowIndex: locoRow, requiredFrames: locoFrames);
+        if (hasJumpRow)
+        {
+            var jumpRow = ClampRow(tuning.SheetJumpRowWhenPresent, rows);
+            BlitRowFromStrip(sheet, jump, rowIndex: jumpRow, requiredFrames: jumpFrames);
+        }
+        BlitRowFromStrip(sheet, shoot, rowIndex: shootRow, requiredFrames: shootFrames);
+        BlitRowFromStrip(sheet, death, rowIndex: deathRow, requiredFrames: deathFrames);
         return true;
     }
 
-    private static bool TryBuildFromNumberedFrames(string spritesFolder, Image<Rgba32> sheet)
+    private static bool TryBuildFromNumberedFrames(string spritesFolder, Image<Rgba32> sheet, PlayerTuningConfig tuning, int columns, int rows)
     {
         // Supports folders like Content/Player/Characters/1 Biker that contain e.g. Idle1.png, Run2.png...
         // These files are commonly sprite strips (e.g. 192x48 or 288x48) rather than single-frame images.
@@ -117,12 +134,34 @@ public static class PlayerSpriteSheetBuilder
         shootStripPath ??= locomotionStripPath;
         deathStripPath ??= idleStripPath;
 
-        BlitRowFromStripPath(sheet, idleStripPath, rowIndex: 0, requiredFrames: 4);
-        BlitRowFromStripPath(sheet, locomotionStripPath, rowIndex: 1, requiredFrames: 6);
-        BlitRowFromStripPath(sheet, jumpStripPath, rowIndex: 2, requiredFrames: 6);
-        BlitRowFromStripPath(sheet, shootStripPath, rowIndex: 3, requiredFrames: 4);
-        BlitRowFromStripPath(sheet, deathStripPath, rowIndex: 4, requiredFrames: 6);
+        var hasJumpRow = rows >= tuning.SheetHasJumpRowMinRows;
+        var idleRow = ClampRow(tuning.SheetIdleRow, rows);
+        var locoRow = ClampRow(tuning.SheetLocomotionRow, rows);
+        var shootRow = hasJumpRow ? ClampRow(tuning.SheetShootRowWhenJumpPresent, rows) : ClampRow(tuning.SheetShootRowWhenJumpAbsent, rows);
+        var deathRow = hasJumpRow ? ClampRow(tuning.SheetDeathRowWhenJumpPresent, rows) : ClampRow(tuning.SheetDeathRowWhenJumpAbsent, rows);
+
+        var idleFrames = Math.Clamp(tuning.IdleFrameCount, 1, columns);
+        var locoFrames = Math.Clamp(tuning.LocomotionFrameCount, 1, columns);
+        var jumpFrames = Math.Clamp(tuning.JumpFrameCount, 1, columns);
+        var shootFrames = Math.Clamp(tuning.ShootFrameCount, 1, columns);
+        var deathFrames = Math.Clamp(tuning.DeathFrameCount, 1, columns);
+
+        BlitRowFromStripPath(sheet, idleStripPath, rowIndex: idleRow, requiredFrames: idleFrames);
+        BlitRowFromStripPath(sheet, locomotionStripPath, rowIndex: locoRow, requiredFrames: locoFrames);
+        if (hasJumpRow)
+        {
+            var jumpRow = ClampRow(tuning.SheetJumpRowWhenPresent, rows);
+            BlitRowFromStripPath(sheet, jumpStripPath, rowIndex: jumpRow, requiredFrames: jumpFrames);
+        }
+        BlitRowFromStripPath(sheet, shootStripPath, rowIndex: shootRow, requiredFrames: shootFrames);
+        BlitRowFromStripPath(sheet, deathStripPath, rowIndex: deathRow, requiredFrames: deathFrames);
         return true;
+    }
+
+    private static int ClampRow(int value, int rows)
+    {
+        if (rows <= 0) return 0;
+        return Math.Clamp(value, 0, rows - 1);
     }
 
     private static void BlitRowFromStrip(Image<Rgba32> destSheet, Image<Rgba32> sourceStrip, int rowIndex, int requiredFrames)

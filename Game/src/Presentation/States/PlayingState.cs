@@ -133,7 +133,7 @@ public sealed class PlayingState : IGameState
         _floorSurfaceY = floorY;
 
         _spawnPoint = ResolvePlayerSpawnPoint(_level, floorY);
-        _player = new Player(_playerTexture!, _spawnPoint, _context.InputService, _bulletFactory);
+        _player = new Player(_playerTexture!, _spawnPoint, _context.InputService, _bulletFactory, PlayerConfigCatalog.Tuning);
 
         _player.WorldBounds = _levelWorldBounds;
         _player.UseGroundPlane = _useProceduralFloor;

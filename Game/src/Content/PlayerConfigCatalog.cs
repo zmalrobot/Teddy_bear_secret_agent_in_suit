@@ -22,6 +22,7 @@ public static class PlayerConfigCatalog
 
     private static bool _loaded;
     private static List<PlayerGunConfig> _guns = new();
+    private static PlayerTuningConfig _tuning = new();
 
     public static IReadOnlyList<PlayerGunConfig> Guns
     {
@@ -29,6 +30,15 @@ public static class PlayerConfigCatalog
         {
             EnsureLoaded();
             return _guns;
+        }
+    }
+
+    public static PlayerTuningConfig Tuning
+    {
+        get
+        {
+            EnsureLoaded();
+            return _tuning;
         }
     }
 
@@ -41,6 +51,7 @@ public static class PlayerConfigCatalog
 
         _loaded = true;
         _guns = new List<PlayerGunConfig>();
+        _tuning = new PlayerTuningConfig();
 
         try
         {
@@ -52,21 +63,30 @@ public static class PlayerConfigCatalog
 
             var json = File.ReadAllText(path);
             var cfg = JsonSerializer.Deserialize<PlayerConfigFile>(json, JsonOptions);
-            if (cfg?.Guns == null)
+            if (cfg == null)
             {
                 return;
             }
 
-            _guns.AddRange(cfg.Guns);
+            if (cfg.Guns != null)
+            {
+                _guns.AddRange(cfg.Guns);
+            }
+
+            _tuning = cfg.Tuning ?? new PlayerTuningConfig();
+            _tuning.Sanitize();
         }
         catch
         {
             _guns = new List<PlayerGunConfig>();
+            _tuning = new PlayerTuningConfig();
         }
     }
 
     private sealed class PlayerConfigFile
     {
         public List<PlayerGunConfig> Guns { get; set; } = new();
+
+        public PlayerTuningConfig? Tuning { get; set; }
     }
 }

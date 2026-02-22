@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Core.Animation;
 using BlipBlopClone.Core.Input;
+using BlipBlopClone.Core.Player;
 using BlipBlopClone.Domain.Factories;
 using BlipBlopClone.Domain.PowerUps;
 using BlipBlopClone.Services.Diagnostics;
@@ -11,29 +12,18 @@ namespace BlipBlopClone.Domain.Entities;
 
 public sealed class Player : Entity
 {
-    private const float WalkMaxSpeed = 180f;
-    private const float RunMaxSpeed = 280f;
-    private const float Acceleration = 1800f;
-    private const float Friction = 2200f;
-    private const float JumpStrength = 420f;
-    private const float Gravity = 980f;
-    private const float DefaultFireIntervalSeconds = 0.2f;
-    private const float FireBufferWindow = 0.12f;
-    private const float RecoilImpulse = 90f;
-    private const float DefaultGroundLevel = 680f;
-    private const int MaxHealth = 5;
-    private const float RenderScale = 4f;
+    private readonly PlayerTuningConfig _tuning;
 
     private readonly IInputService _input;
     private readonly IBulletFactory _bulletFactory;
     private float _fireCooldown;
     private float _fireBuffer;
     private bool _isGrounded;
-    private int _health = MaxHealth;
+    private int _health;
     private float _rapidFireTimer;
     private float _knockbackTimer;
     private float _deathTimer;
-    private float _baseFireIntervalSeconds = DefaultFireIntervalSeconds;
+    private float _baseFireIntervalSeconds;
 
     private PlayerState _state;
 
@@ -47,8 +37,6 @@ public sealed class Player : Entity
         Dead
     }
 
-    private const int SheetColumns = 6;
-
     private readonly bool _hasSheetClips;
     private readonly int _sheetRows;
     private readonly int _frameWidth;
@@ -61,14 +49,22 @@ public sealed class Player : Entity
     private const string ClipShoot = "shoot";
     private const string ClipDeath = "death";
 
-    public Player(Texture2D texture, Vector2 position, IInputService input, IBulletFactory bulletFactory)
+    public Player(Texture2D texture, Vector2 position, IInputService input, IBulletFactory bulletFactory, PlayerTuningConfig? tuning = null)
         : base(texture, position)
     {
+        _tuning = tuning ?? new PlayerTuningConfig();
+        _tuning.Sanitize();
+
         _input = input;
         _bulletFactory = bulletFactory;
+
+        _health = _tuning.MaxHealth;
+        _baseFireIntervalSeconds = _tuning.DefaultFireIntervalSeconds;
+        GroundLevel = _tuning.DefaultGroundLevel;
+
         Animator = new SpriteAnimator();
 
-        if (TryGetPlayerSheetLayout(texture, out var rows, out var frameWidth, out var frameHeight))
+        if (TryGetPlayerSheetLayout(texture, _tuning.SheetColumns, _tuning.SheetMinRows, out var rows, out var frameWidth, out var frameHeight))
         {
             _hasSheetClips = true;
             _sheetRows = rows;
@@ -91,7 +87,7 @@ public sealed class Player : Entity
         {
             position = new { x = position.X, y = position.Y },
             health = _health,
-            maxHealth = MaxHealth,
+            maxHealth = _tuning.MaxHealth,
             hasSheetClips = _hasSheetClips
         }, Id.ToString());
     }
@@ -100,9 +96,9 @@ public sealed class Player : Entity
     public event Action<int>? ScoreBonusAwarded;
 
     public int Health => _health;
-    public int MaxHitPoints => MaxHealth;
+    public int MaxHitPoints => _tuning.MaxHealth;
 
-    public float GroundLevel { get; set; } = DefaultGroundLevel;
+    public float GroundLevel { get; set; }
 
     /// <summary>
     /// When true, the player clamps to <see cref="GroundLevel"/> as a simple fallback.
@@ -131,12 +127,12 @@ public sealed class Player : Entity
     public void SetGunFireIntervalSeconds(float secondsBetweenShots)
     {
         var original = secondsBetweenShots;
-        if (secondsBetweenShots <= 0.01f)
+        if (secondsBetweenShots <= _tuning.FireIntervalInvalidThresholdSeconds)
         {
-            secondsBetweenShots = DefaultFireIntervalSeconds;
+            secondsBetweenShots = _tuning.DefaultFireIntervalSeconds;
         }
 
-        _baseFireIntervalSeconds = MathHelper.Clamp(secondsBetweenShots, 0.05f, 2.0f);
+        _baseFireIntervalSeconds = MathHelper.Clamp(secondsBetweenShots, _tuning.FireIntervalClampMinSeconds, _tuning.FireIntervalClampMaxSeconds);
 
         StructuredLog.Info("Player", nameof(Player), nameof(SetGunFireIntervalSeconds), "Gun fire interval updated", new
         {
@@ -148,13 +144,6 @@ public sealed class Player : Entity
     public Texture2D? HandTexture { get; set; }
     public Texture2D? GunTexture { get; set; }
 
-    // These are in *player frame pixel coordinates* (i.e., inside the 32x32 source frame).
-    // They match the procedural art's gun placement.
-    private const int GunAnchorX = 12;
-    private const int GunAnchorY = 10;
-    private const int GunNominalWidth = 9;
-    private const int GunNominalHeight = 3;
-
     public string DebugState => _state.ToString();
     public string DebugClip => Animator?.CurrentClipName ?? string.Empty;
     public bool DebugIsGrounded => _isGrounded;
@@ -163,26 +152,28 @@ public sealed class Player : Entity
     {
         get
         {
+            var scale = _tuning.RenderScale;
             if (Animator != null && Animator.CurrentFrame != Rectangle.Empty)
             {
                 return new Rectangle(
                     (int)Position.X,
                     (int)Position.Y,
-                    (int)(Animator.CurrentFrame.Width * RenderScale),
-                    (int)(Animator.CurrentFrame.Height * RenderScale));
+                    (int)(Animator.CurrentFrame.Width * scale),
+                    (int)(Animator.CurrentFrame.Height * scale));
             }
 
             return new Rectangle(
                 (int)Position.X,
                 (int)Position.Y,
-                (int)(Texture.Width * RenderScale),
-                (int)(Texture.Height * RenderScale));
+                (int)(Texture.Width * scale),
+                (int)(Texture.Height * scale));
         }
     }
 
     public override void Draw(SpriteBatch spriteBatch)
     {
         var effects = IsFacingRight ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
+        var scale = _tuning.RenderScale;
 
         if (Animator != null && Animator.CurrentFrame != Rectangle.Empty)
         {
@@ -193,7 +184,7 @@ public sealed class Player : Entity
                 CurrentTint(),
                 0f,
                 Vector2.Zero,
-                RenderScale,
+                scale,
                 effects,
                 0f);
         }
@@ -206,7 +197,7 @@ public sealed class Player : Entity
                 CurrentTint(),
                 0f,
                 Vector2.Zero,
-                RenderScale,
+                scale,
                 effects,
                 0f);
         }
@@ -225,6 +216,8 @@ public sealed class Player : Entity
             return;
         }
 
+        var scale = _tuning.RenderScale;
+
         spriteBatch.Draw(
             HandTexture,
             Position,
@@ -232,7 +225,7 @@ public sealed class Player : Entity
             Color.White,
             0f,
             Vector2.Zero,
-            RenderScale,
+            scale,
             effects,
             0f);
     }
@@ -244,6 +237,12 @@ public sealed class Player : Entity
             return;
         }
 
+        var scale = _tuning.RenderScale;
+        var gunNominalWidth = _tuning.GunNominalWidth;
+        var gunNominalHeight = _tuning.GunNominalHeight;
+        var gunAnchorX = _tuning.GunAnchorX;
+        var gunAnchorY = _tuning.GunAnchorY;
+
         // Determine current frame size (usually 32x32) so we can mirror the anchor when facing left.
         var frame = Animator?.CurrentFrame ?? Rectangle.Empty;
         var frameWidth = frame != Rectangle.Empty ? frame.Width : _frameWidth;
@@ -254,20 +253,20 @@ public sealed class Player : Entity
 
         // Anchor inside the frame; mirror within the frame when facing left.
         var anchorX = IsFacingRight
-            ? GunAnchorX
-            : Math.Max(0, frameWidth - GunAnchorX - GunNominalWidth);
-        var anchorY = Math.Clamp(GunAnchorY, 0, Math.Max(0, frameHeight - 1));
+            ? gunAnchorX
+            : Math.Max(0, frameWidth - gunAnchorX - gunNominalWidth);
+        var anchorY = Math.Clamp(gunAnchorY, 0, Math.Max(0, frameHeight - 1));
 
-        var desiredLeftX = renderTopLeft.X + anchorX * RenderScale;
-        var desiredTopY = renderTopLeft.Y + anchorY * RenderScale;
+        var desiredLeftX = renderTopLeft.X + anchorX * scale;
+        var desiredTopY = renderTopLeft.Y + anchorY * scale;
 
         // Draw into a fixed destination rectangle so sprite effects flip within the rectangle
         // (no positional shifting when facing left).
         var dest = new Rectangle(
             (int)desiredLeftX,
             (int)desiredTopY,
-            (int)(GunNominalWidth * RenderScale),
-            (int)(GunNominalHeight * RenderScale));
+            (int)(gunNominalWidth * scale),
+            (int)(gunNominalHeight * scale));
 
         var effects = IsFacingRight ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
         spriteBatch.Draw(GunTexture, dest, null, Color.White, 0f, Vector2.Zero, effects, 0f);
@@ -329,22 +328,23 @@ public sealed class Player : Entity
     private void HandleMovement(float dt)
     {
         var movement = _input.ReadMovement();
-        var wantsRun = _input.IsRunHeld() && Math.Abs(movement.X) > 0.01f;
-        var maxSpeed = wantsRun ? RunMaxSpeed : WalkMaxSpeed;
+        var deadzone = _tuning.MovementInputDeadzone;
+        var wantsRun = _input.IsRunHeld() && Math.Abs(movement.X) > deadzone;
+        var maxSpeed = wantsRun ? _tuning.RunMaxSpeed : _tuning.WalkMaxSpeed;
 
         // Horizontal acceleration + friction.
         var vx = Velocity.X;
         if (_knockbackTimer <= 0f)
         {
-            if (Math.Abs(movement.X) > 0.01f)
+            if (Math.Abs(movement.X) > deadzone)
             {
-                vx += movement.X * Acceleration * dt;
+                vx += movement.X * _tuning.Acceleration * dt;
             }
             else
             {
                 // Friction towards zero.
                 var sign = Math.Sign(vx);
-                var newAbs = Math.Max(0f, Math.Abs(vx) - Friction * dt);
+                var newAbs = Math.Max(0f, Math.Abs(vx) - _tuning.Friction * dt);
                 vx = newAbs * sign;
             }
 
@@ -354,22 +354,22 @@ public sealed class Player : Entity
         {
             // While in knockback, ease back to input control gradually.
             var target = movement.X * maxSpeed;
-            vx = MathHelper.Lerp(vx, target, 8f * dt);
+            vx = MathHelper.Lerp(vx, target, _tuning.KnockbackEaseToControlSpeed * dt);
         }
 
         Velocity = new Vector2(vx, Velocity.Y);
-        if (Math.Abs(movement.X) > 0.01f)
+        if (Math.Abs(movement.X) > deadzone)
         {
             IsFacingRight = movement.X >= 0f;
         }
 
         if (_input.IsJumpPressed() && _isGrounded)
         {
-            Velocity = new Vector2(Velocity.X, -JumpStrength);
+            Velocity = new Vector2(Velocity.X, -_tuning.JumpStrength);
             _isGrounded = false;
         }
 
-        Velocity = new Vector2(Velocity.X, Velocity.Y + Gravity * dt);
+        Velocity = new Vector2(Velocity.X, Velocity.Y + _tuning.Gravity * dt);
     }
 
     private void ClampToGroundPlane()
@@ -394,13 +394,14 @@ public sealed class Player : Entity
         var clampedX = Math.Clamp(Position.X, bounds.Left, maxX);
         var clampedY = Math.Clamp(Position.Y, bounds.Top, maxY);
 
-        if (Math.Abs(clampedX - Position.X) > 0.001f)
+        var eps = _tuning.WorldBoundsClampEpsilon;
+        if (Math.Abs(clampedX - Position.X) > eps)
         {
             Position = new Vector2(clampedX, Position.Y);
             Velocity = new Vector2(0f, Velocity.Y);
         }
 
-        if (Math.Abs(clampedY - Position.Y) > 0.001f)
+        if (Math.Abs(clampedY - Position.Y) > eps)
         {
             Position = new Vector2(Position.X, clampedY);
             Velocity = new Vector2(Velocity.X, 0f);
@@ -409,12 +410,14 @@ public sealed class Player : Entity
 
     private void HandleShooting(float dt)
     {
-        var interval = _rapidFireTimer > 0f ? _baseFireIntervalSeconds * 0.5f : _baseFireIntervalSeconds;
+        var interval = _rapidFireTimer > 0f
+            ? _baseFireIntervalSeconds * _tuning.RapidFireIntervalMultiplier
+            : _baseFireIntervalSeconds;
 
         // Buffer new presses so shots come out as soon as cooldown clears.
         if (_input.IsFirePressed())
         {
-            _fireBuffer = FireBufferWindow;
+            _fireBuffer = _tuning.FireBufferWindowSeconds;
             StructuredLog.Debug("Input", nameof(Player), nameof(HandleShooting), "Fire pressed", new
             {
                 fireBuffer = _fireBuffer,
@@ -462,23 +465,28 @@ public sealed class Player : Entity
 
     private Vector2 GetGunMuzzleWorldPosition()
     {
+        var scale = _tuning.RenderScale;
+        var gunNominalWidth = _tuning.GunNominalWidth;
+        var gunNominalHeight = _tuning.GunNominalHeight;
+        var gunAnchorX = _tuning.GunAnchorX;
+        var gunAnchorY = _tuning.GunAnchorY;
         // Match DrawGunOverlay() positioning so bullets appear to exit from the gun sprite.
         var frame = Animator?.CurrentFrame ?? Rectangle.Empty;
         var frameWidth = frame != Rectangle.Empty ? frame.Width : _frameWidth;
         var frameHeight = frame != Rectangle.Empty ? frame.Height : _frameHeight;
 
         var anchorX = IsFacingRight
-            ? GunAnchorX
-            : Math.Max(0, frameWidth - GunAnchorX - GunNominalWidth);
-        var anchorY = Math.Clamp(GunAnchorY, 0, Math.Max(0, frameHeight - 1));
+            ? gunAnchorX
+            : Math.Max(0, frameWidth - gunAnchorX - gunNominalWidth);
+        var anchorY = Math.Clamp(gunAnchorY, 0, Math.Max(0, frameHeight - 1));
 
-        var gunLeftX = Position.X + anchorX * RenderScale;
-        var gunTopY = Position.Y + anchorY * RenderScale;
-        var gunWidth = GunNominalWidth * RenderScale;
-        var gunHeight = GunNominalHeight * RenderScale;
+        var gunLeftX = Position.X + anchorX * scale;
+        var gunTopY = Position.Y + anchorY * scale;
+        var gunWidth = gunNominalWidth * scale;
+        var gunHeight = gunNominalHeight * scale;
 
         var muzzleX = IsFacingRight ? (gunLeftX + gunWidth) : gunLeftX;
-        var muzzleY = gunTopY + gunHeight * 0.5f;
+        var muzzleY = gunTopY + gunHeight * _tuning.GunMuzzleYOffsetFactor;
         return new Vector2(muzzleX, muzzleY);
     }
 
@@ -492,7 +500,7 @@ public sealed class Player : Entity
         var before = _health;
 
         _health -= amount;
-        TriggerFlash(Color.White, 0.12f);
+        TriggerFlash(Color.White, _tuning.DamageFlashSeconds);
         if (hitDirection.HasValue)
         {
             var dir = hitDirection.Value;
@@ -500,8 +508,8 @@ public sealed class Player : Entity
             {
                 dir.Normalize();
             }
-            ApplyImpulse(-dir * 220f);
-            _knockbackTimer = 0.2f;
+            ApplyImpulse(-dir * _tuning.KnockbackImpulse);
+            _knockbackTimer = _tuning.KnockbackDurationSeconds;
         }
 
         if (_health <= 0)
@@ -522,7 +530,7 @@ public sealed class Player : Entity
     public void Heal(int amount)
     {
         var before = _health;
-        _health = MathHelper.Clamp(_health + amount, 0, MaxHealth);
+        _health = MathHelper.Clamp(_health + amount, 0, _tuning.MaxHealth);
         StructuredLog.Info("Player", nameof(Player), nameof(Heal), "Player healed", new
         {
             amount,
@@ -540,7 +548,7 @@ public sealed class Player : Entity
 
         Position = spawnPosition;
         Velocity = Vector2.Zero;
-        _health = MaxHealth;
+        _health = _tuning.MaxHealth;
         IsActive = true;
         _rapidFireTimer = 0f;
         _knockbackTimer = 0f;
@@ -598,7 +606,7 @@ public sealed class Player : Entity
 
     private PlayerState DetermineGroundState()
     {
-        if (Math.Abs(Velocity.X) <= 5f)
+        if (Math.Abs(Velocity.X) <= _tuning.IdleSpeedThreshold)
         {
             return PlayerState.Idle;
         }
@@ -647,19 +655,22 @@ public sealed class Player : Entity
             Animator.Play(ClipDeath);
             Animator.Restart();
             // Duration: frames * frameTime. Death clip is 6 frames @ 10fps => 0.6s.
-            _deathTimer = 0.7f;
+            _deathTimer = _tuning.DeathTimerSecondsWithSheetClips;
         }
         else
         {
-            _deathTimer = 0.1f;
+            _deathTimer = _tuning.DeathTimerSecondsWithoutSheetClips;
         }
     }
 
-    private static bool TryGetPlayerSheetLayout(Texture2D texture, out int rows, out int frameWidth, out int frameHeight)
+    private static bool TryGetPlayerSheetLayout(Texture2D texture, int sheetColumns, int minRows, out int rows, out int frameWidth, out int frameHeight)
     {
         rows = 0;
         frameWidth = 0;
         frameHeight = 0;
+
+        sheetColumns = Math.Max(1, sheetColumns);
+        minRows = Math.Max(1, minRows);
 
         if (texture == null)
         {
@@ -667,13 +678,13 @@ public sealed class Player : Entity
         }
 
         // We require exactly the expected columns.
-        if (texture.Width <= 0 || texture.Height <= 0 || (texture.Width % SheetColumns) != 0)
+        if (texture.Width <= 0 || texture.Height <= 0 || (texture.Width % sheetColumns) != 0)
         {
             rows = 0;
             return false;
         }
 
-        frameWidth = texture.Width / SheetColumns;
+        frameWidth = texture.Width / sheetColumns;
         if (frameWidth <= 0)
         {
             rows = 0;
@@ -719,8 +730,8 @@ public sealed class Player : Entity
             return false;
         }
 
-        // At least 4 rows (idle/locomotion/shoot/death).
-        if (rows < 4)
+        // At least the configured minimum rows.
+        if (rows < minRows)
         {
             rows = 0;
             frameWidth = 0;
@@ -733,54 +744,78 @@ public sealed class Player : Entity
 
     private void AddPlayerSheetClips(int rows)
     {
-        // Supported layouts:
-        // - v5: 6x5 => Idle, Walk/Run, Jump, Shoot, Death
-        // - v4: 6x4 => Idle, Run, Shoot, Death (Jump will reuse locomotion frames)
-        var hasJumpRow = rows >= 5;
+        var sheetColumns = Math.Max(1, _tuning.SheetColumns);
+        var hasJumpRow = rows >= _tuning.SheetHasJumpRowMinRows;
 
-        // Row indices depend on layout.
-        var idleRow = 0;
-        var locomotionRow = 1;
-        var jumpRow = hasJumpRow ? 2 : locomotionRow;
-        var shootRow = hasJumpRow ? 3 : 2;
-        var deathRow = hasJumpRow ? 4 : 3;
+        static int ClampRow(int value, int maxExclusive)
+        {
+            if (maxExclusive <= 0) return 0;
+            return Math.Clamp(value, 0, maxExclusive - 1);
+        }
 
-        var idleFrames = new List<Rectangle>(4);
-        for (var i = 0; i < 4; i++)
+        var idleRow = ClampRow(_tuning.SheetIdleRow, rows);
+        var locomotionRow = ClampRow(_tuning.SheetLocomotionRow, rows);
+
+        var jumpRow = 0;
+        var shootRow = 0;
+        var deathRow = 0;
+
+        if (hasJumpRow)
+        {
+            jumpRow = ClampRow(_tuning.SheetJumpRowWhenPresent, rows);
+            shootRow = ClampRow(_tuning.SheetShootRowWhenJumpPresent, rows);
+            deathRow = ClampRow(_tuning.SheetDeathRowWhenJumpPresent, rows);
+        }
+        else
+        {
+            // No dedicated jump row: jump will reuse locomotion frames.
+            jumpRow = locomotionRow;
+            shootRow = ClampRow(_tuning.SheetShootRowWhenJumpAbsent, rows);
+            deathRow = ClampRow(_tuning.SheetDeathRowWhenJumpAbsent, rows);
+        }
+
+        var idleCount = Math.Clamp(_tuning.IdleFrameCount, 1, sheetColumns);
+        var locoCount = Math.Clamp(_tuning.LocomotionFrameCount, 1, sheetColumns);
+        var jumpCount = Math.Clamp(_tuning.JumpFrameCount, 1, sheetColumns);
+        var shootCount = Math.Clamp(_tuning.ShootFrameCount, 1, sheetColumns);
+        var deathCount = Math.Clamp(_tuning.DeathFrameCount, 1, sheetColumns);
+
+        var idleFrames = new List<Rectangle>(idleCount);
+        for (var i = 0; i < idleCount; i++)
         {
             idleFrames.Add(new Rectangle(i * _frameWidth, idleRow * _frameHeight, _frameWidth, _frameHeight));
         }
 
-        var locomotionFrames = new List<Rectangle>(6);
-        for (var i = 0; i < 6; i++)
+        var locomotionFrames = new List<Rectangle>(locoCount);
+        for (var i = 0; i < locoCount; i++)
         {
             locomotionFrames.Add(new Rectangle(i * _frameWidth, locomotionRow * _frameHeight, _frameWidth, _frameHeight));
         }
 
-        var jumpFrames = new List<Rectangle>(6);
-        for (var i = 0; i < 6; i++)
+        var jumpFrames = new List<Rectangle>(jumpCount);
+        for (var i = 0; i < jumpCount; i++)
         {
             jumpFrames.Add(new Rectangle(i * _frameWidth, jumpRow * _frameHeight, _frameWidth, _frameHeight));
         }
 
-        var shootFrames = new List<Rectangle>(4);
-        for (var i = 0; i < 4; i++)
+        var shootFrames = new List<Rectangle>(shootCount);
+        for (var i = 0; i < shootCount; i++)
         {
             shootFrames.Add(new Rectangle(i * _frameWidth, shootRow * _frameHeight, _frameWidth, _frameHeight));
         }
 
-        var deathFrames = new List<Rectangle>(6);
-        for (var i = 0; i < 6; i++)
+        var deathFrames = new List<Rectangle>(deathCount);
+        for (var i = 0; i < deathCount; i++)
         {
             deathFrames.Add(new Rectangle(i * _frameWidth, deathRow * _frameHeight, _frameWidth, _frameHeight));
         }
 
-        Animator!.AddClip(new AnimationClip(ClipIdle, idleFrames, framesPerSecond: 8f, isLooping: true));
-        Animator!.AddClip(new AnimationClip(ClipWalk, locomotionFrames, framesPerSecond: 8f, isLooping: true));
-        Animator!.AddClip(new AnimationClip(ClipRun, locomotionFrames, framesPerSecond: 12f, isLooping: true));
-        Animator!.AddClip(new AnimationClip(ClipJump, jumpFrames, framesPerSecond: 10f, isLooping: true));
-        Animator!.AddClip(new AnimationClip(ClipShoot, shootFrames, framesPerSecond: 12f, isLooping: false));
-        Animator!.AddClip(new AnimationClip(ClipDeath, deathFrames, framesPerSecond: 10f, isLooping: false));
+        Animator!.AddClip(new AnimationClip(ClipIdle, idleFrames, framesPerSecond: _tuning.IdleFps, isLooping: true));
+        Animator!.AddClip(new AnimationClip(ClipWalk, locomotionFrames, framesPerSecond: _tuning.WalkFps, isLooping: true));
+        Animator!.AddClip(new AnimationClip(ClipRun, locomotionFrames, framesPerSecond: _tuning.RunFps, isLooping: true));
+        Animator!.AddClip(new AnimationClip(ClipJump, jumpFrames, framesPerSecond: _tuning.JumpFps, isLooping: true));
+        Animator!.AddClip(new AnimationClip(ClipShoot, shootFrames, framesPerSecond: _tuning.ShootFps, isLooping: false));
+        Animator!.AddClip(new AnimationClip(ClipDeath, deathFrames, framesPerSecond: _tuning.DeathFps, isLooping: false));
     }
 
     public void ApplyPowerUp(PowerUpType type)
@@ -795,13 +830,13 @@ public sealed class Player : Entity
         switch (type)
         {
             case PowerUpType.Health:
-                Heal(2);
+                Heal(_tuning.HealthPowerUpHealAmount);
                 break;
             case PowerUpType.RapidFire:
-                _rapidFireTimer = 5f;
+                _rapidFireTimer = _tuning.RapidFireDurationSeconds;
                 break;
             case PowerUpType.ScoreBoost:
-                ScoreBonusAwarded?.Invoke(500);
+                ScoreBonusAwarded?.Invoke(_tuning.ScoreBoostAmount);
                 break;
         }
 

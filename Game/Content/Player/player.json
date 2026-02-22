@@ -3,6 +3,75 @@
   "Lives": 5,
   "LogLevel": "Info",
   "DisableLog": false,
+  "Tuning": {
+    "WalkMaxSpeed": 180.0,
+    "RunMaxSpeed": 280.0,
+    "Acceleration": 1800.0,
+    "Friction": 2200.0,
+    "JumpStrength": 420.0,
+    "Gravity": 980.0,
+
+    "DefaultFireIntervalSeconds": 0.2,
+    "FireBufferWindowSeconds": 0.12,
+    "FireIntervalClampMinSeconds": 0.05,
+    "FireIntervalClampMaxSeconds": 2.0,
+    "FireIntervalInvalidThresholdSeconds": 0.01,
+
+    "RapidFireDurationSeconds": 5.0,
+    "RapidFireIntervalMultiplier": 0.5,
+    "HealthPowerUpHealAmount": 2,
+    "ScoreBoostAmount": 500,
+
+    "MaxHealth": 5,
+    "DamageFlashSeconds": 0.12,
+    "KnockbackImpulse": 220.0,
+    "KnockbackDurationSeconds": 0.2,
+    "KnockbackEaseToControlSpeed": 8.0,
+
+    "DefaultGroundLevel": 680.0,
+    "RenderScale": 4.0,
+    "IdleSpeedThreshold": 5.0,
+    "MovementInputDeadzone": 0.01,
+    "WorldBoundsClampEpsilon": 0.001,
+
+    "GunAnchorX": 12,
+    "GunAnchorY": 10,
+    "GunNominalWidth": 9,
+    "GunNominalHeight": 3,
+    "GunMuzzleYOffsetFactor": 0.5,
+
+    "IdleFrameCount": 4,
+    "LocomotionFrameCount": 6,
+    "JumpFrameCount": 6,
+    "ShootFrameCount": 4,
+    "DeathFrameCount": 6,
+
+    "IdleFps": 8.0,
+    "WalkFps": 8.0,
+    "RunFps": 12.0,
+    "JumpFps": 10.0,
+    "ShootFps": 12.0,
+    "DeathFps": 10.0,
+
+    "DeathTimerSecondsWithSheetClips": 0.7,
+    "DeathTimerSecondsWithoutSheetClips": 0.1,
+
+    "SheetColumns": 6,
+    "SheetRows": 5,
+    "SheetMinRows": 4,
+    "SheetHasJumpRowMinRows": 5,
+
+    "SheetIdleRow": 0,
+    "SheetLocomotionRow": 1,
+
+    "SheetJumpRowWhenPresent": 2,
+    "SheetShootRowWhenJumpPresent": 3,
+    "SheetDeathRowWhenJumpPresent": 4,
+
+    "SheetJumpRowWhenAbsent": 1,
+    "SheetShootRowWhenJumpAbsent": 2,
+    "SheetDeathRowWhenJumpAbsent": 3
+  },
   "Guns": [
     { "Name": "Gun 1-1", "FireRate": 2.00, "Enabled": true },
     { "Name": "Gun 1-2", "FireRate": 1.90, "Enabled": true },

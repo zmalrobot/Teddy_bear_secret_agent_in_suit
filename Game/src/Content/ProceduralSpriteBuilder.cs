@@ -32,22 +32,78 @@ public static class ProceduralSpriteBuilder
     {
         const int frameWidth = 32;
         const int frameHeight = 32;
-        const int columns = 6;
-        const int rows = 5;
+        var tuning = PlayerConfigCatalog.Tuning;
+        var columns = Math.Max(1, tuning.SheetColumns);
+        var rows = Math.Max(1, tuning.SheetRows);
         var texture = new Texture2D(device, frameWidth * columns, frameHeight * rows);
         var data = CreateFilledArray(texture.Width, texture.Height, Color.Transparent);
+
+        var hasJumpRow = rows >= tuning.SheetHasJumpRowMinRows;
+
+        var idleRow = ClampRow(tuning.SheetIdleRow, rows);
+        var locoRow = ClampRow(tuning.SheetLocomotionRow, rows);
+        var shootRow = hasJumpRow ? ClampRow(tuning.SheetShootRowWhenJumpPresent, rows) : ClampRow(tuning.SheetShootRowWhenJumpAbsent, rows);
+        var deathRow = hasJumpRow ? ClampRow(tuning.SheetDeathRowWhenJumpPresent, rows) : ClampRow(tuning.SheetDeathRowWhenJumpAbsent, rows);
+        var jumpRow = hasJumpRow ? ClampRow(tuning.SheetJumpRowWhenPresent, rows) : -1;
+
+        var idleFrames = Math.Clamp(tuning.IdleFrameCount, 1, columns);
+        var locoFrames = Math.Clamp(tuning.LocomotionFrameCount, 1, columns);
+        var jumpFrames = Math.Clamp(tuning.JumpFrameCount, 1, columns);
+        var shootFrames = Math.Clamp(tuning.ShootFrameCount, 1, columns);
+        var deathFrames = Math.Clamp(tuning.DeathFrameCount, 1, columns);
 
         for (var row = 0; row < rows; row++)
         {
             for (var col = 0; col < columns; col++)
             {
                 var frameRect = new Rectangle(col * frameWidth, row * frameHeight, frameWidth, frameHeight);
-                DrawPlayerPose(data, texture.Width, frameRect, row, col);
+
+                var logicalRow = -1;
+                var allowedFrames = 0;
+
+                if (row == idleRow)
+                {
+                    logicalRow = 0;
+                    allowedFrames = idleFrames;
+                }
+                else if (row == locoRow)
+                {
+                    logicalRow = 1;
+                    allowedFrames = locoFrames;
+                }
+                else if (hasJumpRow && row == jumpRow)
+                {
+                    logicalRow = 2;
+                    allowedFrames = jumpFrames;
+                }
+                else if (row == shootRow)
+                {
+                    logicalRow = 3;
+                    allowedFrames = shootFrames;
+                }
+                else if (row == deathRow)
+                {
+                    logicalRow = 4;
+                    allowedFrames = deathFrames;
+                }
+
+                if (logicalRow < 0 || col >= allowedFrames)
+                {
+                    continue;
+                }
+
+                DrawPlayerPose(data, texture.Width, frameRect, logicalRow, col);
             }
         }
 
         texture.SetData(data);
         return texture;
+    }
+
+    private static int ClampRow(int value, int rows)
+    {
+        if (rows <= 0) return 0;
+        return Math.Clamp(value, 0, rows - 1);
     }
 
     public static Texture2D CreateEnemySheet(GraphicsDevice device)
