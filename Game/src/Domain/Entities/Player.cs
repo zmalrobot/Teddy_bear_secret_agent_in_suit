@@ -523,6 +523,17 @@ public sealed class Player : Entity
 
         var muzzleX = IsFacingRight ? (gunLeftX + gunWidth) : gunLeftX;
         var muzzleY = gunTopY + gunHeight * _tuning.GunMuzzleYOffsetFactor;
+
+        // Prevent bullets from spawning inside floor/wall colliders when the gun is placed too low.
+        // (CollisionSystem resolves bullet/static collisions immediately in the same frame as spawn.)
+        const float minMuzzleClearanceArtPixels = 4f;
+        var minMuzzleClearanceWorld = minMuzzleClearanceArtPixels * scale;
+        var feetY = Position.Y + frameHeight * scale;
+        muzzleY = Math.Min(muzzleY, feetY - minMuzzleClearanceWorld);
+
+        // Nudge slightly forward so the bullet doesn't start intersecting a nearby wall/tile.
+        muzzleX += (IsFacingRight ? 1f : -1f) * (2f * scale);
+
         return new Vector2(muzzleX, muzzleY);
     }
 
