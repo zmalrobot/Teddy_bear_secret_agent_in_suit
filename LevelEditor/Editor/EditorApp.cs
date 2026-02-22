@@ -1220,12 +1220,19 @@ public sealed class EditorApp : IDisposable
             : cfg.Guns.Select((g, i) => string.IsNullOrWhiteSpace(g.Name) ? $"Gun {i + 1}" : g.Name).ToList();
 
         var gunDdRect = new Rectangle((int)x, (int)y, rect.Width - pad * 2, 26);
-        var gunIndexLocal = _playerGunIndex;
-        Widgets.Dropdown(sb, ui, gunDdRect, gunNames, ref gunIndexLocal, ref _playerGunDropdownOpen, ref _playerGunDropdownScroll, maxVisible: 8);
-        if (gunIndexLocal != _playerGunIndex)
+        var wasGunDropdownOpen = _playerGunDropdownOpen;
+
+        // Important: when open, the dropdown list must render on top of the fields below.
+        // We therefore draw it at the end of the panel pass when it's open.
+        if (!wasGunDropdownOpen)
         {
-            _playerGunIndex = gunIndexLocal;
-            SyncPlayerEditorBuffersFromConfig();
+            var gunIndexLocal = _playerGunIndex;
+            Widgets.Dropdown(sb, ui, gunDdRect, gunNames, ref gunIndexLocal, ref _playerGunDropdownOpen, ref _playerGunDropdownScroll, maxVisible: 8);
+            if (gunIndexLocal != _playerGunIndex)
+            {
+                _playerGunIndex = gunIndexLocal;
+                SyncPlayerEditorBuffersFromConfig();
+            }
         }
         y += 36;
 
@@ -1298,6 +1305,19 @@ public sealed class EditorApp : IDisposable
         if (_input.ScrollWheelDelta != 0 && _input.IsMouseOver(tuningRect))
         {
             _playerEditorTuningScrollY -= Math.Sign(_input.ScrollWheelDelta) * 28;
+        }
+
+        // If the gun dropdown was already open at the start of this draw, draw it last so its list overlays everything below.
+        // (Avoid drawing it twice in the same frame; that can cause it to immediately close.)
+        if (wasGunDropdownOpen)
+        {
+            var gunIndexLocal = _playerGunIndex;
+            Widgets.Dropdown(sb, ui, gunDdRect, gunNames, ref gunIndexLocal, ref _playerGunDropdownOpen, ref _playerGunDropdownScroll, maxVisible: 8);
+            if (gunIndexLocal != _playerGunIndex)
+            {
+                _playerGunIndex = gunIndexLocal;
+                SyncPlayerEditorBuffersFromConfig();
+            }
         }
 
         return tuningRect;
