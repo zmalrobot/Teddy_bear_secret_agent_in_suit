@@ -5,6 +5,8 @@
   "Strings": {
     "game.title": "Teddy bear secret agent in suit",
 
+    "game.subtitle": "Behind the buttoned suit lies a secret",
+
     "menu.continue": "Continue",
     "menu.startNew": "Start New Game",
     "menu.levelSelect": "Level Select",

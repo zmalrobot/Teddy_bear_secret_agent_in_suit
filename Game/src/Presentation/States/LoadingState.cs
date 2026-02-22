@@ -17,6 +17,7 @@ public sealed class LoadingState : IGameState
     private PixelFont? _font;
     private ParallaxBackground? _background;
     private AnimatedGifTexture? _gif;
+    private Texture2D? _gameIcon;
     private Texture2D? _fadeTexture;
     private double _elapsed;
     private string _versionText = string.Empty;
@@ -65,6 +66,9 @@ public sealed class LoadingState : IGameState
         _gif?.Dispose();
         _gif = null;
 
+        _gameIcon?.Dispose();
+        _gameIcon = null;
+
         var gifPath = TryFindGifPath();
         if (gifPath != null)
         {
@@ -84,6 +88,22 @@ public sealed class LoadingState : IGameState
         {
             StructuredLog.Debug("Content", nameof(LoadingState), nameof(OnEnter), "No loading GIF found");
         }
+
+        var iconPath = TryFindGameIconPath();
+        if (iconPath != null)
+        {
+            try
+            {
+                using var stream = File.OpenRead(iconPath);
+                _gameIcon = Texture2D.FromStream(_context.GraphicsDevice, stream);
+            }
+            catch (Exception ex)
+            {
+                StructuredLog.Error("Content", nameof(LoadingState), nameof(OnEnter), "Failed to load game icon", ex, new { iconPath });
+                _gameIcon?.Dispose();
+                _gameIcon = null;
+            }
+        }
     }
 
     public void OnExit()
@@ -97,6 +117,9 @@ public sealed class LoadingState : IGameState
 
         _fadeTexture?.Dispose();
         _fadeTexture = null;
+
+        _gameIcon?.Dispose();
+        _gameIcon = null;
 
         _font?.Dispose();
         _font = null;
@@ -130,10 +153,45 @@ public sealed class LoadingState : IGameState
         var title = _context.Localization.T("game.title");
         if (_font != null)
         {
-            var scale = 4;
-            var size = _font.MeasureString(title, scale);
-            var pos = new Vector2((viewport.Width - size.X) / 2f, (viewport.Height - size.Y) / 2f);
-            _font.DrawString(spriteBatch, title, pos, Color.White, scale);
+            const int titleScale = 4;
+            const int subtitleScale = 2;
+            const float spacingTitleToSubtitle = 10f;
+            const float spacingSubtitleToIcon = 14f;
+
+            var subtitle = _context.Localization.T("game.subtitle");
+
+            var titleSize = _font.MeasureString(title, titleScale);
+            var subtitleSize = _font.MeasureString(subtitle, subtitleScale);
+
+            var iconScale = 1f;
+            var iconDrawW = 0f;
+            var iconDrawH = 0f;
+            if (_gameIcon != null)
+            {
+                var desiredW = 160f;
+                iconScale = desiredW / _gameIcon.Width;
+                iconDrawW = _gameIcon.Width * iconScale;
+                iconDrawH = _gameIcon.Height * iconScale;
+            }
+
+            var blockHeight = titleSize.Y + spacingTitleToSubtitle + subtitleSize.Y + (_gameIcon != null ? (spacingSubtitleToIcon + iconDrawH) : 0f);
+            var startY = (viewport.Height - blockHeight) / 2f - 80f;
+            if (startY < 24f)
+            {
+                startY = 24f;
+            }
+
+            var titlePos = new Vector2((viewport.Width - titleSize.X) / 2f, startY);
+            _font.DrawString(spriteBatch, title, titlePos, Color.White, titleScale);
+
+            var subtitlePos = new Vector2((viewport.Width - subtitleSize.X) / 2f, titlePos.Y + titleSize.Y + spacingTitleToSubtitle);
+            _font.DrawString(spriteBatch, subtitle, subtitlePos, Color.LightGray, subtitleScale);
+
+            if (_gameIcon != null)
+            {
+                var iconPos = new Vector2((viewport.Width - iconDrawW) / 2f, subtitlePos.Y + subtitleSize.Y + spacingSubtitleToIcon);
+                spriteBatch.Draw(_gameIcon, iconPos, null, Color.White, 0f, Vector2.Zero, iconScale, SpriteEffects.None, 0f);
+            }
 
             const int versionScale = 2;
             const int pad = 16;
@@ -217,6 +275,19 @@ public sealed class LoadingState : IGameState
         catch (Exception ex)
         {
             StructuredLog.Error("Content", nameof(LoadingState), nameof(TryFindGifPath), "Failed to find loading GIF", ex);
+            return null;
+        }
+    }
+
+    private static string? TryFindGameIconPath()
+    {
+        try
+        {
+            var path = FileContentLocator.TryResolveContentPath(Path.Combine("Icon", "GameIcon.png"));
+            return path != null && File.Exists(path) ? path : null;
+        }
+        catch
+        {
             return null;
         }
     }
