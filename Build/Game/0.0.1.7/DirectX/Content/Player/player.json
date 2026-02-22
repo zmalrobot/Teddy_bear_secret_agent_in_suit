@@ -1,0 +1,113 @@
+{
+  "LifePoints": 5,
+  "Lives": 5,
+  "LogLevel": "Info",
+  "DisableLog": false,
+  "Tuning": {
+    "WalkMaxSpeed": 180,
+    "RunMaxSpeed": 280,
+    "Acceleration": 1800,
+    "Friction": 2200,
+    "JumpStrength": 420,
+    "Gravity": 980,
+    "DefaultFireIntervalSeconds": 0.2,
+    "FireBufferWindowSeconds": 0.12,
+    "FireIntervalClampMinSeconds": 0.05,
+    "FireIntervalClampMaxSeconds": 2,
+    "FireIntervalInvalidThresholdSeconds": 0.01,
+    "RapidFireDurationSeconds": 5,
+    "RapidFireIntervalMultiplier": 0.5,
+    "HealthPowerUpHealAmount": 2,
+    "ScoreBoostAmount": 500,
+    "MaxHealth": 5,
+    "DamageFlashSeconds": 0.12,
+    "KnockbackImpulse": 220,
+    "KnockbackDurationSeconds": 0.2,
+    "KnockbackEaseToControlSpeed": 8,
+    "DefaultGroundLevel": 680,
+    "RenderScale": 4,
+    "IdleSpeedThreshold": 5,
+    "MovementInputDeadzone": 0.01,
+    "WorldBoundsClampEpsilon": 0.001,
+    "GunAnchorX": 20,
+    "GunAnchorY": 41,
+    "GunNominalWidth": 9,
+    "GunNominalHeight": 3,
+    "GunMuzzleYOffsetFactor": 0.5,
+    "IdleFrameCount": 4,
+    "LocomotionFrameCount": 6,
+    "JumpFrameCount": 6,
+    "ShootFrameCount": 4,
+    "DeathFrameCount": 6,
+    "IdleFps": 8,
+    "WalkFps": 8,
+    "RunFps": 12,
+    "JumpFps": 10,
+    "ShootFps": 12,
+    "DeathFps": 10,
+    "DeathTimerSecondsWithSheetClips": 0.7,
+    "DeathTimerSecondsWithoutSheetClips": 0.1,
+    "SheetColumns": 6,
+    "SheetRows": 5,
+    "SheetMinRows": 4,
+    "SheetHasJumpRowMinRows": 5,
+    "SheetIdleRow": 0,
+    "SheetLocomotionRow": 1,
+    "SheetJumpRowWhenPresent": 2,
+    "SheetShootRowWhenJumpPresent": 3,
+    "SheetDeathRowWhenJumpPresent": 4,
+    "SheetJumpRowWhenAbsent": 1,
+    "SheetShootRowWhenJumpAbsent": 2,
+    "SheetDeathRowWhenJumpAbsent": 3
+  },
+  "Guns": [
+    {
+      "Name": "Rife",
+      "Path": "Player/Gun/BaseRife.png",
+      "FireRate": 0.25,
+      "Enabled": true
+    }
+  ],
+  "Levels": [
+    {
+      "LevelOrder": 1,
+      "LevelAvaiable": true,
+      "LevelCurrent": true
+    },             
+    {
+      "LevelOrder": 2,
+      "LevelAvaiable": false,
+      "LevelCurrent": false
+    },
+    {
+      "LevelOrder": 3,
+      "LevelAvaiable": false,
+      "LevelCurrent": false
+    },
+    {
+      "LevelOrder": 4,
+      "LevelAvaiable": false,
+      "LevelCurrent": false
+    },
+    {
+      "LevelOrder": 5,
+      "LevelAvaiable": false,
+      "LevelCurrent": false
+    },
+    {
+      "LevelOrder": 6,
+      "LevelAvaiable": false,
+      "LevelCurrent": false
+    },
+    {
+      "LevelOrder": 7,
+      "LevelAvaiable": false,
+      "LevelCurrent": false
+    },
+    {
+      "LevelOrder": 8,
+      "LevelAvaiable": false,
+      "LevelCurrent": false
+    }
+  ]
+}

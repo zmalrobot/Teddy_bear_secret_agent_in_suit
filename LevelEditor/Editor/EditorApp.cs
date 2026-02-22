@@ -110,6 +110,9 @@ public sealed class EditorApp : IDisposable
     private string? _playerIdleResolvedPathCached;
     private string? _playerIdleResolvedForContentRoot;
 
+    private readonly Dictionary<int, string?> _enemyIdleResolvedPathById = new();
+    private readonly Dictionary<int, (string SheetPath, Rectangle Src)> _enemyIdleSourceById = new();
+
     private int _tileAssetIndex = -1;
     private int _objectAssetIndex = -1;
     private int _tileScroll;
@@ -2270,10 +2273,23 @@ public sealed class EditorApp : IDisposable
 
     private void DrawEnemy(SpriteBatch sb, Rectangle canvas, PlacedEnemy e)
     {
+        var screen = WorldRectToScreen(e.Collider, canvas);
+        if (_textures is not null)
+        {
+            var idle = ResolveEnemyIdleTexturePath(e.EnemyId);
+            if (!string.IsNullOrWhiteSpace(idle) && File.Exists(idle))
+            {
+                var tex = _textures.GetOrLoad(idle);
+                var src = GetEnemyIdleSourceRect(e.EnemyId, idle, tex);
+                sb.Draw(tex, destinationRectangle: screen, sourceRectangle: src, color: Color.White);
+                return;
+            }
+        }
+
+        // Fallback placeholder.
         if (_primitives is null)
             return;
 
-        var screen = WorldRectToScreen(e.Collider, canvas);
         var fill = new Color(180, 70, 70, 80);
         var stroke = new Color(220, 100, 100, 180);
         _primitives.FillRect(sb, screen, fill);
@@ -2543,7 +2559,7 @@ public sealed class EditorApp : IDisposable
         if (_activeBrush is null && _activeEnemyId is null)
             return;
 
-        if (_textures is null && _activeEnemyId is null)
+        if (_textures is null)
             return;
 
         if (!canvas.Contains(_input.MousePosition))
@@ -2554,13 +2570,24 @@ public sealed class EditorApp : IDisposable
 
         if (_activeEnemyId.HasValue)
         {
-            if (_primitives is null)
-                return;
-
             var preview = new Rectangle((int)pos.X, (int)pos.Y, PlayerWidth, PlayerHeight);
             var screen = WorldRectToScreen(preview, canvas);
-            _primitives.FillRect(sb, screen, new Color(180, 70, 70, 50));
-            _primitives.DrawRect(sb, screen, new Color(220, 100, 100, 140));
+
+            var idle = ResolveEnemyIdleTexturePath(_activeEnemyId.Value);
+            if (!string.IsNullOrWhiteSpace(idle) && File.Exists(idle))
+            {
+                var enemyTex = _textures.GetOrLoad(idle);
+                var src = GetEnemyIdleSourceRect(_activeEnemyId.Value, idle, enemyTex);
+                sb.Draw(enemyTex, destinationRectangle: screen, sourceRectangle: src, color: Color.White * 0.6f);
+                return;
+            }
+
+            // Fallback placeholder.
+            if (_primitives is not null)
+            {
+                _primitives.FillRect(sb, screen, new Color(180, 70, 70, 50));
+                _primitives.DrawRect(sb, screen, new Color(220, 100, 100, 140));
+            }
             return;
         }
 
@@ -3418,6 +3445,8 @@ public sealed class EditorApp : IDisposable
     private void RefreshEnemyCatalog()
     {
         _enemyIds.Clear();
+        _enemyIdleResolvedPathById.Clear();
+        _enemyIdleSourceById.Clear();
 
         var enemiesRoot = Path.Combine(_paths.ContentRoot, "Enemies");
         if (!Directory.Exists(enemiesRoot))
@@ -3442,6 +3471,125 @@ public sealed class EditorApp : IDisposable
         }
 
         _enemyIds.Sort();
+    }
+
+    private string? ResolveEnemyIdleTexturePath(int enemyId)
+    {
+        if (enemyId <= 0)
+            return null;
+
+        if (_enemyIdleResolvedPathById.TryGetValue(enemyId, out var cached))
+            return cached;
+
+        var folder = Path.Combine(_paths.ContentRoot, "Enemies", enemyId.ToString(CultureInfo.InvariantCulture));
+        if (!Directory.Exists(folder))
+        {
+            _enemyIdleResolvedPathById[enemyId] = null;
+            return null;
+        }
+
+        var idle = Path.Combine(folder, "Idle.png");
+        if (File.Exists(idle))
+        {
+            _enemyIdleResolvedPathById[enemyId] = idle;
+            return idle;
+        }
+
+        try
+        {
+            var any = Directory.EnumerateFiles(folder, "*.png", SearchOption.TopDirectoryOnly)
+                .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault();
+            _enemyIdleResolvedPathById[enemyId] = any;
+            return any;
+        }
+        catch
+        {
+            _enemyIdleResolvedPathById[enemyId] = null;
+            return null;
+        }
+    }
+
+    private Rectangle GetEnemyIdleSourceRect(int enemyId, string sheetPath, Texture2D tex)
+    {
+        if (_enemyIdleSourceById.TryGetValue(enemyId, out var entry)
+            && string.Equals(entry.SheetPath, sheetPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return entry.Src;
+        }
+
+        var w = Math.Max(1, tex.Width);
+        var h = Math.Max(1, tex.Height);
+
+        var frameW = w;
+        var frameH = h;
+
+        var frameX = 0;
+        var frameY = 0;
+
+        if (w >= h)
+        {
+            // Horizontal strip.
+            // In this repo enemy strips are typically Nx128 (7*128 etc) => square frames.
+            if ((w % h) == 0)
+            {
+                frameW = h;
+                frameH = h;
+            }
+            else if ((h % 2) == 0)
+            {
+                // Fallback for tall 2:1 frames (e.g., 192x64 => frame 32x64).
+                var candidateW = h / 2;
+                if (candidateW > 0 && (w % candidateW) == 0)
+                {
+                    frameW = candidateW;
+                    frameH = h;
+                }
+            }
+        }
+        else
+        {
+            // Vertical strip.
+            var candidateH = w * 2;
+            if (candidateH > 0 && (h % candidateH) == 0)
+            {
+                frameW = w;
+                frameH = candidateH;
+            }
+            else if ((h % w) == 0)
+            {
+                frameW = w;
+                frameH = w;
+            }
+        }
+
+        frameW = Math.Clamp(frameW, 1, w);
+        frameH = Math.Clamp(frameH, 1, h);
+
+        // First frame is always top-left in our strips.
+        var src = new Rectangle(frameX, frameY, frameW, frameH);
+
+        // Tight alpha-crop inside the chosen frame so the sprite reads bigger.
+        try
+        {
+            using var img = Image.Load<Rgba32>(sheetPath);
+            if (TryGetAlphaBounds(img, src.X, src.Y, src.Width, src.Height, out var bounds))
+            {
+                const int pad = 1;
+                var bx = Math.Max(src.X, bounds.X - pad);
+                var by = Math.Max(src.Y, bounds.Y - pad);
+                var br = Math.Min(src.Right, bounds.Right + pad);
+                var bb = Math.Min(src.Bottom, bounds.Bottom + pad);
+                src = new Rectangle(bx, by, Math.Max(1, br - bx), Math.Max(1, bb - by));
+            }
+        }
+        catch
+        {
+            // Ignore; keep the coarse frame rectangle.
+        }
+
+        _enemyIdleSourceById[enemyId] = (sheetPath, src);
+        return src;
     }
 
     private void RecreateServicesForPaths()

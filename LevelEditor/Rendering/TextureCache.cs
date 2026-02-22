@@ -27,6 +27,30 @@ public sealed class TextureCache : IDisposable
         var pixels = new Rgba32[image.Width * image.Height];
         image.CopyPixelDataTo(pixels);
 
+        // MonoGame SpriteBatch's default BlendState.AlphaBlend expects premultiplied alpha.
+        // ImageSharp provides straight-alpha pixels; premultiply here to avoid white fringes.
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var p = pixels[i];
+            if (p.A == 255)
+            {
+                continue;
+            }
+
+            if (p.A == 0)
+            {
+                pixels[i] = new Rgba32(0, 0, 0, 0);
+                continue;
+            }
+
+            var a = p.A;
+            pixels[i] = new Rgba32(
+                (byte)((p.R * a) / 255),
+                (byte)((p.G * a) / 255),
+                (byte)((p.B * a) / 255),
+                a);
+        }
+
         var texture = new Texture2D(_gd, image.Width, image.Height);
         texture.SetData(pixels);
 

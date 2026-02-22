@@ -16,6 +16,19 @@
         "ImgSize": true,
         "ForEach-Object": true,
         "ConvertFrom-Json": true,
-        "dotnet msbuild": true
+        "dotnet msbuild": true,
+        "/^powershell -NoProfile -Command \"\\$paths = @\\('D:\\\\Sync\\\\Repos\\\\Game\\\\Game\\\\Content\\\\Enemies\\\\1\\\\Idle\\.png','D:\\\\Sync\\\\Repos\\\\Game\\\\Game\\\\Content\\\\Enemies\\\\2\\\\Idle\\.png'\\); Add-Type -AssemblyName System\\.Drawing; foreach\\(\\$p in \\$paths\\)\\{ \\$img = \\[System\\.Drawing\\.Image\\]::FromFile\\(\\$p\\); '\\{0\\} -> \\{1\\}x\\{2\\}' -f \\$p,\\$img\\.Width,\\$img\\.Height; \\$img\\.Dispose\\(\\); \\}\"$/": {
+            "approve": true,
+            "matchCommandLine": true
+        },
+        "New-Object": true,
+        "/^pwsh -NoProfile -ExecutionPolicy Bypass -File \\.\\\\createInstaller\\.ps1$/": {
+            "approve": true,
+            "matchCommandLine": true
+        },
+        "/^powershell -NoProfile -ExecutionPolicy Bypass -File \\.\\\\createInstaller\\.ps1$/": {
+            "approve": true,
+            "matchCommandLine": true
+        }
     }
 }
