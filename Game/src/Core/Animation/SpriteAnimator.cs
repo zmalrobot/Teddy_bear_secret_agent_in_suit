@@ -21,8 +21,26 @@ public sealed class SpriteAnimator
     public void AddClip(AnimationClip clip)
     {
         _clips[clip.Name] = clip;
-        _currentClip ??= clip;
-        CurrentFrame = clip.Frames.Count > 0 ? clip.Frames[0] : Rectangle.Empty;
+
+        if (_currentClip == null)
+        {
+            _currentClip = clip;
+            _frameIndex = 0;
+            _timer = 0f;
+            IsFinished = false;
+            CurrentFrame = clip.Frames.Count > 0 ? clip.Frames[0] : Rectangle.Empty;
+            return;
+        }
+
+        // If we are overwriting the currently-playing clip (same name), keep the animator consistent.
+        if (string.Equals(_currentClip.Name, clip.Name, System.StringComparison.OrdinalIgnoreCase))
+        {
+            _currentClip = clip;
+            _frameIndex = Math.Clamp(_frameIndex, 0, Math.Max(0, clip.Frames.Count - 1));
+            _timer = 0f;
+            IsFinished = false;
+            CurrentFrame = clip.Frames.Count > 0 ? clip.Frames[_frameIndex] : Rectangle.Empty;
+        }
     }
 
     public void Play(string clipName)
@@ -69,24 +87,24 @@ public sealed class SpriteAnimator
 
         _timer += (float)gameTime.ElapsedGameTime.TotalSeconds;
 
-        if (_timer < _currentClip.FrameTime)
+        // Catch up if dt is larger than frame time (or clip FPS is high).
+        while (_timer >= _currentClip.FrameTime)
         {
-            return;
-        }
+            _timer -= _currentClip.FrameTime;
+            _frameIndex++;
 
-        _timer -= _currentClip.FrameTime;
-        _frameIndex++;
-
-        if (_frameIndex >= _currentClip.Frames.Count)
-        {
-            if (_currentClip.IsLooping)
+            if (_frameIndex >= _currentClip.Frames.Count)
             {
-                _frameIndex = 0;
-            }
-            else
-            {
-                _frameIndex = _currentClip.Frames.Count - 1;
-                IsFinished = true;
+                if (_currentClip.IsLooping)
+                {
+                    _frameIndex = 0;
+                }
+                else
+                {
+                    _frameIndex = _currentClip.Frames.Count - 1;
+                    IsFinished = true;
+                    break;
+                }
             }
         }
 

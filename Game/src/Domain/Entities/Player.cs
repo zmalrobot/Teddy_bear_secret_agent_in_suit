@@ -24,6 +24,8 @@ public sealed class Player : Entity
     private float _knockbackTimer;
     private float _deathTimer;
     private float _baseFireIntervalSeconds;
+    private IReadOnlyList<Rectangle>? _shootFrames;
+    private float _cachedShootClipFps = -1f;
 
     private PlayerState _state;
 
@@ -133,6 +135,8 @@ public sealed class Player : Entity
         }
 
         _baseFireIntervalSeconds = MathHelper.Clamp(secondsBetweenShots, _tuning.FireIntervalClampMinSeconds, _tuning.FireIntervalClampMaxSeconds);
+
+        EnsureShootClipMatchesInterval(_baseFireIntervalSeconds);
 
         StructuredLog.Info("Player", nameof(Player), nameof(SetGunFireIntervalSeconds), "Gun fire interval updated", new
         {
@@ -255,7 +259,8 @@ public sealed class Player : Entity
         var anchorX = IsFacingRight
             ? gunAnchorX
             : Math.Max(0, frameWidth - gunAnchorX - gunNominalWidth);
-        var anchorY = Math.Clamp(gunAnchorY, 0, Math.Max(0, frameHeight - 1));
+        // Clamp so the gun rectangle stays within the player frame.
+        var anchorY = Math.Clamp(gunAnchorY, 0, Math.Max(0, frameHeight - gunNominalHeight));
 
         var desiredLeftX = renderTopLeft.X + anchorX * scale;
         var desiredTopY = renderTopLeft.Y + anchorY * scale;
@@ -279,7 +284,11 @@ public sealed class Player : Entity
         if (_state != PlayerState.Dead)
         {
             HandleMovement(dt);
-            HandleShooting(dt);
+            // Treat knockback as a "hurt" window where firing is disabled.
+            if (_knockbackTimer <= 0f)
+            {
+                HandleShooting(dt);
+            }
         }
         else
         {
@@ -457,10 +466,36 @@ public sealed class Player : Entity
             _state = PlayerState.Shoot;
             if (Animator != null)
             {
+                EnsureShootClipMatchesInterval(interval);
                 Animator.Play(ClipShoot);
                 Animator.Restart();
             }
         }
+    }
+
+    private void EnsureShootClipMatchesInterval(float secondsBetweenShots)
+    {
+        if (Animator == null || _shootFrames == null || _shootFrames.Count == 0)
+        {
+            return;
+        }
+
+        if (secondsBetweenShots <= 0f)
+        {
+            return;
+        }
+
+        var desiredFps = _shootFrames.Count / secondsBetweenShots;
+
+        // Avoid churn for tiny floating point changes.
+        const float epsilon = 0.001f;
+        if (Math.Abs(desiredFps - _cachedShootClipFps) <= epsilon)
+        {
+            return;
+        }
+
+        _cachedShootClipFps = desiredFps;
+        Animator.AddClip(new AnimationClip(ClipShoot, _shootFrames, framesPerSecond: desiredFps, isLooping: false));
     }
 
     private Vector2 GetGunMuzzleWorldPosition()
@@ -478,7 +513,8 @@ public sealed class Player : Entity
         var anchorX = IsFacingRight
             ? gunAnchorX
             : Math.Max(0, frameWidth - gunAnchorX - gunNominalWidth);
-        var anchorY = Math.Clamp(gunAnchorY, 0, Math.Max(0, frameHeight - 1));
+        // Keep the muzzle inside the player frame so bullets don't spawn below the feet.
+        var anchorY = Math.Clamp(gunAnchorY, 0, Math.Max(0, frameHeight - gunNominalHeight));
 
         var gunLeftX = Position.X + anchorX * scale;
         var gunTopY = Position.Y + anchorY * scale;
@@ -804,6 +840,9 @@ public sealed class Player : Entity
             shootFrames.Add(new Rectangle(i * _frameWidth, shootRow * _frameHeight, _frameWidth, _frameHeight));
         }
 
+        _shootFrames = shootFrames;
+        _cachedShootClipFps = -1f;
+
         var deathFrames = new List<Rectangle>(deathCount);
         for (var i = 0; i < deathCount; i++)
         {
@@ -814,7 +853,8 @@ public sealed class Player : Entity
         Animator!.AddClip(new AnimationClip(ClipWalk, locomotionFrames, framesPerSecond: _tuning.WalkFps, isLooping: true));
         Animator!.AddClip(new AnimationClip(ClipRun, locomotionFrames, framesPerSecond: _tuning.RunFps, isLooping: true));
         Animator!.AddClip(new AnimationClip(ClipJump, jumpFrames, framesPerSecond: _tuning.JumpFps, isLooping: true));
-        Animator!.AddClip(new AnimationClip(ClipShoot, shootFrames, framesPerSecond: _tuning.ShootFps, isLooping: false));
+        // Shoot clip playback speed is driven by gun fire interval (FireRate).
+        EnsureShootClipMatchesInterval(_baseFireIntervalSeconds);
         Animator!.AddClip(new AnimationClip(ClipDeath, deathFrames, framesPerSecond: _tuning.DeathFps, isLooping: false));
     }
 
