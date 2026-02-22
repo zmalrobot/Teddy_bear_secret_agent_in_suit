@@ -409,7 +409,8 @@ public sealed class PlayingState : IGameState
                 var viewport = _context.GraphicsDevice.Viewport;
                 var p = _world.Player;
                 var f = p.Animator?.CurrentFrame ?? Rectangle.Empty;
-                var debug = $"Player: {p.DebugState} | Clip: {p.DebugClip} | Grounded: {(p.DebugIsGrounded ? "Y" : "N")} | Tex: {p.Texture.Width}x{p.Texture.Height} | Frame: {f.X},{f.Y},{f.Width},{f.Height}";
+                var input = _context.InputService;
+                var debug = $"Player: {p.DebugState} | Clip: {p.DebugClip} | Grounded: {(p.DebugIsGrounded ? "Y" : "N")} | FireDown: {(input.IsFireDown() ? "Y" : "N")} | FirePressed: {(input.IsFirePressed() ? "Y" : "N")} | Cooldown: {p.DebugFireCooldown:0.00} | Bullets: {_world.BulletCount} | Tex: {p.Texture.Width}x{p.Texture.Height} | Frame: {f.X},{f.Y},{f.Width},{f.Height}";
                 var size = _hudFont.MeasureString(debug, 2);
                 var margin = 18f;
                 var pos = new Vector2(viewport.Width - size.X - margin, viewport.Height - size.Y - margin);
@@ -657,8 +658,11 @@ public sealed class PlayingState : IGameState
         _powerUpTexture = CreateSolidTexture(Color.LightGreen, 16, 16);
 
         // Bullet sheet exists; we still use small textures for bullets.
-        _playerBulletTexture = CreateSolidTexture(Color.Yellow, 8, 3);
-        _enemyBulletTexture = CreateSolidTexture(Color.OrangeRed, 7, 3);
+        // Important: the runtime world is scaled (WorldRenderScale), so bullets must be scaled too.
+        // Otherwise they become nearly invisible and can look like they only work in certain situations.
+        var bulletH = Math.Max(1, (int)MathF.Round(3 * WorldRenderScale));
+        _playerBulletTexture = CreateSolidTexture(Color.Yellow, Math.Max(1, (int)MathF.Round(8 * WorldRenderScale)), bulletH);
+        _enemyBulletTexture = CreateSolidTexture(Color.OrangeRed, Math.Max(1, (int)MathF.Round(7 * WorldRenderScale)), bulletH);
         _pixelTexture = CreateSolidTexture(Color.White, 1, 1);
 
         _useProceduralFloor = _level?.Tiles == null || _level.Tiles.Count == 0;

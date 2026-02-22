@@ -127,6 +127,11 @@ public class Game1 : Game
         Window.Title = _localization.T("game.title");
         _camera = new Camera2D(GraphicsDevice.Viewport);
 
+        // Match LevelEditor behavior: start on the monitor where the cursor currently is.
+        // We do this early (before any potential fullscreen transitions) and later again after
+        // applying persisted resolution/window-mode in LoadContent.
+        WindowsCursorMonitorWindowPlacement.TryCenterWindowOnCursorMonitor(Window, _graphics);
+
         StructuredLog.Info("Lifecycle", nameof(Game1), nameof(Initialize), "Initialize complete", new
         {
             title = Window.Title,
@@ -184,10 +189,21 @@ public class Game1 : Game
         // Apply persisted video settings.
         _graphics.PreferredBackBufferWidth = _settings.Resolution.X;
         _graphics.PreferredBackBufferHeight = _settings.Resolution.Y;
+
+        // Ensure the window is on the cursor monitor before a fullscreen toggle,
+        // so exclusive fullscreen picks the intended display.
+        WindowsCursorMonitorWindowPlacement.TryCenterWindowOnCursorMonitor(Window, _graphics);
+
         _graphics.IsFullScreen = _settings.WindowMode == WindowMode.Fullscreen;
         Window.IsBorderless = _settings.WindowMode == WindowMode.FullscreenWindow;
         _graphics.SynchronizeWithVerticalRetrace = _settings.VSync;
         _graphics.ApplyChanges();
+
+        // Re-center after ApplyChanges for windowed modes (size can change during ApplyChanges).
+        if (_settings.WindowMode == WindowMode.Windowed)
+        {
+            WindowsCursorMonitorWindowPlacement.TryCenterWindowOnCursorMonitor(Window, _graphics);
+        }
 
         WindowsNativeWindowIcon.TryApplyFromExe(Window);
 

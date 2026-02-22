@@ -59,6 +59,8 @@ public sealed class GameWorld
 
     public IReadOnlyList<Enemy> Enemies => _enemies;
 
+    public int BulletCount => _bullets.Count;
+
     public void SetWorldBounds(Rectangle? worldBounds)
     {
         _worldBounds = worldBounds;

@@ -151,6 +151,7 @@ public sealed class Player : Entity
     public string DebugState => _state.ToString();
     public string DebugClip => Animator?.CurrentClipName ?? string.Empty;
     public bool DebugIsGrounded => _isGrounded;
+    public float DebugFireCooldown => _fireCooldown;
 
     public override Rectangle BoundingBox
     {

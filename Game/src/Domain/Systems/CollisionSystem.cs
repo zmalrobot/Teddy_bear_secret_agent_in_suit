@@ -226,14 +226,18 @@ public sealed class CollisionSystem
 
                 if (overlapX < overlapY)
                 {
-                    var push = entityCenterX < solidCenterX ? -overlapX : overlapX;
-                    pos = new Vector2(pos.X + push, pos.Y);
+                    // Snap cleanly to the collider edge to avoid residual 1px overlaps caused by
+                    // float Position + int Rectangle truncation.
+                    pos = entityCenterX < solidCenterX
+                        ? new Vector2(solid.Left - box.Width, pos.Y)
+                        : new Vector2(solid.Right, pos.Y);
                     vel = new Vector2(0f, vel.Y);
                 }
                 else
                 {
-                    var push = entityCenterY < solidCenterY ? -overlapY : overlapY;
-                    pos = new Vector2(pos.X, pos.Y + push);
+                    pos = entityCenterY < solidCenterY
+                        ? new Vector2(pos.X, solid.Top - box.Height)
+                        : new Vector2(pos.X, solid.Bottom);
                     vel = new Vector2(vel.X, 0f);
                 }
 
