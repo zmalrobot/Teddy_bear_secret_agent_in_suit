@@ -186,11 +186,11 @@ public static class Widgets
         scroll = Math.Clamp(scroll, 0, Math.Max(0, items.Count * itemHeight - rect.Height));
 
         var startIndex = scroll / itemHeight;
-        var y = rect.Y - (scroll % itemHeight);
+        var y = innerRect.Y - (scroll % itemHeight);
 
         for (var i = startIndex; i < items.Count && y < rect.Bottom; i++)
         {
-            var itemRect = new Rectangle(rect.X + 1, y, rect.Width - 2, itemHeight);
+            var itemRect = new Rectangle(innerRect.X, y, innerRect.Width, itemHeight);
             var hoverRect = Rectangle.Intersect(itemRect, innerRect);
             var hovered = hoverRect.Width > 0 && hoverRect.Height > 0 && ui.Input.IsMouseOver(hoverRect);
             var selected = i == selectedIndex;

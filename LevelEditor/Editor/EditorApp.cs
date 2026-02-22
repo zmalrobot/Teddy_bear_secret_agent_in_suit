@@ -693,7 +693,7 @@ public sealed class EditorApp : IDisposable
         y += 24;
 
         var objectsRect = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, rect.Bottom - y - pad);
-        var objNames = new List<string>(capacity: _objectAssets.Count + 1) { "Blank" };
+        var objNames = new List<string>(capacity: _objectAssets.Count + 1) { "Object/Blank" };
         objNames.AddRange(_objectAssets.Select(a => a.RelativeTexturePath));
         newIndex = Widgets.ListBox(sb, ui, objectsRect, objNames, _objectAssetIndex, scroll: ref _objectScroll, itemHeight: 22);
         if (newIndex != _objectAssetIndex)
