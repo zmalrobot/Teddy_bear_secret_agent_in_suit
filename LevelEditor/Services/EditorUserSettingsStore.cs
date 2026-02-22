@@ -9,6 +9,9 @@ public sealed class EditorUserSettings
 
 public sealed class EditorUserSettingsStore
 {
+    private const string AppDataFolderName = "TeddyBearSecretAgentInSuit";
+    private const string LegacyAppDataFolderName = "KillTheBrainrot";
+
     private readonly JsonSerializerOptions _options = new()
     {
         WriteIndented = true,
@@ -20,7 +23,16 @@ public sealed class EditorUserSettingsStore
         get
         {
             var root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            return Path.Combine(root, "KillTheBrainrot", "LevelEditor", "settings.json");
+            return Path.Combine(root, AppDataFolderName, "LevelEditor", "settings.json");
+        }
+    }
+
+    private string LegacySettingsFilePath
+    {
+        get
+        {
+            var root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            return Path.Combine(root, LegacyAppDataFolderName, "LevelEditor", "settings.json");
         }
     }
 
@@ -28,10 +40,18 @@ public sealed class EditorUserSettingsStore
     {
         try
         {
-            if (!File.Exists(SettingsFilePath))
-                return new EditorUserSettings();
+            var path = SettingsFilePath;
+            if (!File.Exists(path) && File.Exists(LegacySettingsFilePath))
+            {
+                path = LegacySettingsFilePath;
+            }
 
-            var json = File.ReadAllText(SettingsFilePath);
+            if (!File.Exists(path))
+            {
+                return new EditorUserSettings();
+            }
+
+            var json = File.ReadAllText(path);
             return JsonSerializer.Deserialize<EditorUserSettings>(json, _options) ?? new EditorUserSettings();
         }
         catch

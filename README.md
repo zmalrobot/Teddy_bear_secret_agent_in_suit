@@ -1,4 +1,4 @@
-# Kill the brainrot
+# Teddy bear secret agent in suit
 
 A small 2D action game built with **MonoGame (DesktopGL)** on **.NET 8**.
 
@@ -108,7 +108,8 @@ Important distinction:
 
 Progress/settings are saved to your local user profile:
 
-- Windows: `%LOCALAPPDATA%\KillTheBrainrot\player.json`
+- Windows: `%LOCALAPPDATA%\TeddyBearSecretAgentInSuit\player.json` (new)
+- Legacy (older builds): `%LOCALAPPDATA%\KillTheBrainrot\player.json`
 
 What’s persisted there:
 

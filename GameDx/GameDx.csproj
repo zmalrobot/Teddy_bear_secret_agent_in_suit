@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <MonoGamePlatform>WindowsDX</MonoGamePlatform>
     <UseWindowsForms>true</UseWindowsForms>
-    <AssemblyName>KillTheBrainrot.DX</AssemblyName>
+    <AssemblyName>TeddyBearSecretAgentInSuit.DX</AssemblyName>
     <AssemblyTitle>Teddy bear secret agent in suit (DirectX)</AssemblyTitle>
     <Product>Teddy bear secret agent in suit</Product>
     <RootNamespace>BlipBlopClone</RootNamespace>

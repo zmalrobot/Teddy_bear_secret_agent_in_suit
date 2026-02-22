@@ -8,6 +8,8 @@ namespace BlipBlopClone.Core;
 
 public static class FileContentLocator
 {
+    private const string AppDataFolderName = "TeddyBearSecretAgentInSuit";
+    private const string LegacyAppDataFolderName = "KillTheBrainrot";
     private static readonly string[] MusicExtensions = { ".wav", ".ogg", ".mp3" };
 
     public static string? TryGetContentRoot()
@@ -119,13 +121,27 @@ public static class FileContentLocator
                 return null;
             }
 
-            var dir = Path.Combine(baseDir, "KillTheBrainrot");
+            var dir = Path.Combine(baseDir, AppDataFolderName);
+            var path = Path.Combine(dir, "player.json");
+            if (File.Exists(path))
+            {
+                return path;
+            }
+
+            // Backward-compat: read existing saves from the legacy folder.
+            var legacyPath = Path.Combine(baseDir, LegacyAppDataFolderName, "player.json");
+            if (!createDirectories && File.Exists(legacyPath))
+            {
+                return legacyPath;
+            }
+
             if (createDirectories)
             {
                 Directory.CreateDirectory(dir);
+                return path;
             }
 
-            return Path.Combine(dir, "player.json");
+            return File.Exists(legacyPath) ? legacyPath : path;
         }
         catch (Exception ex)
         {

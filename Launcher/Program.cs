@@ -32,8 +32,8 @@ public static class Program
 
         var (subdir, exeName) = preferred switch
         {
-            RendererBackend.DirectX => ("DirectX", "KillTheBrainrot.DX" + exeExt),
-            _ => ("OpenGL", "KillTheBrainrot" + exeExt)
+            RendererBackend.DirectX => ("DirectX", "TeddyBearSecretAgentInSuit.DX" + exeExt),
+            _ => ("OpenGL", "TeddyBearSecretAgentInSuit" + exeExt)
         };
 
         var targetDir = Path.Combine(baseDir, subdir);
@@ -43,7 +43,30 @@ public static class Program
         {
             // Fallback to OpenGL if the chosen build isn't present.
             targetDir = Path.Combine(baseDir, "OpenGL");
-            targetExe = Path.Combine(targetDir, "KillTheBrainrot" + exeExt);
+            targetExe = Path.Combine(targetDir, "TeddyBearSecretAgentInSuit" + exeExt);
+        }
+
+        // Backward-compat: older builds used KillTheBrainrot*.exe.
+        if (!File.Exists(targetExe))
+        {
+            var legacyExe = preferred == RendererBackend.DirectX ? ("KillTheBrainrot.DX" + exeExt) : ("KillTheBrainrot" + exeExt);
+            var legacyDir = Path.Combine(baseDir, subdir);
+            var legacyPath = Path.Combine(legacyDir, legacyExe);
+            if (File.Exists(legacyPath))
+            {
+                targetDir = legacyDir;
+                targetExe = legacyPath;
+            }
+            else
+            {
+                var legacyGlDir = Path.Combine(baseDir, "OpenGL");
+                var legacyGlPath = Path.Combine(legacyGlDir, "KillTheBrainrot" + exeExt);
+                if (File.Exists(legacyGlPath))
+                {
+                    targetDir = legacyGlDir;
+                    targetExe = legacyGlPath;
+                }
+            }
         }
 
         if (!File.Exists(targetExe))
@@ -79,10 +102,14 @@ public static class Program
                 return null;
             }
 
-            var path = Path.Combine(local, "KillTheBrainrot", "player.json");
+            var path = Path.Combine(local, "TeddyBearSecretAgentInSuit", "player.json");
             if (!File.Exists(path))
             {
-                return null;
+                path = Path.Combine(local, "KillTheBrainrot", "player.json");
+                if (!File.Exists(path))
+                {
+                    return null;
+                }
             }
 
             using var stream = File.OpenRead(path);

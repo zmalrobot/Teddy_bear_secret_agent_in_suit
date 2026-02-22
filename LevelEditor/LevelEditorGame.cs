@@ -48,6 +48,7 @@ public sealed class LevelEditorGame : Game
     protected override void Initialize()
     {
         base.Initialize();
+        Window.Title = "Teddy bear secret agent in suit - Game editor";
         TryPositionWindowOnCursorMonitor();
         BlipBlopClone.Services.Platform.WindowsNativeWindowIcon.TryApplyFromExe(Window);
         _app.Initialize(Window);

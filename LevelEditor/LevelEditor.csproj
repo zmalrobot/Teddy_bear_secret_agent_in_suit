@@ -6,9 +6,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <MonoGamePlatform>DesktopGL</MonoGamePlatform>
     <UseWindowsForms>true</UseWindowsForms>
-    <AssemblyName>KillTheBrainrot.LevelEditor</AssemblyName>
+    <AssemblyName>TeddyBearSecretAgentInSuit.LevelEditor</AssemblyName>
     <RootNamespace>KillTheBrainrot.LevelEditor</RootNamespace>
     <Version>0.0.1.6</Version>
+  </PropertyGroup>
+  <PropertyGroup>
+    <AssemblyTitle>Teddy bear secret agent in suit (Game editor)</AssemblyTitle>
+    <Product>Teddy bear secret agent in suit</Product>
   </PropertyGroup>
   <PropertyGroup>
     <GeneratedAppIconPng>$(MSBuildProjectDirectory)\..\Game\Content\Icon\LevelEditorIcon.png</GeneratedAppIconPng>

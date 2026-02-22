@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <MonoGamePlatform>DesktopGL</MonoGamePlatform>
-    <AssemblyName>KillTheBrainrot</AssemblyName>
+    <AssemblyName>TeddyBearSecretAgentInSuit</AssemblyName>
     <AssemblyTitle>Teddy bear secret agent in suit</AssemblyTitle>
     <Product>Teddy bear secret agent in suit</Product>
     <RootNamespace>BlipBlopClone</RootNamespace>

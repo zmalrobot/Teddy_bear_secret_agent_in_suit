@@ -128,7 +128,7 @@ public static class Program
         }
 
         var exeExt = string.IsNullOrEmpty(ext) ? string.Empty : ext;
-        var exeName = preferred == RendererBackend.DirectX ? "KillTheBrainrot.DX" : "KillTheBrainrot";
+        var exeName = preferred == RendererBackend.DirectX ? "TeddyBearSecretAgentInSuit.DX" : "TeddyBearSecretAgentInSuit";
         var preferredSubfolder = preferred == RendererBackend.DirectX ? "DirectX" : "OpenGL";
 
         // First try the current directory (dev/debug layouts), then try sibling folders under the parent
@@ -137,6 +137,22 @@ public static class Program
         if (!File.Exists(candidate) && !string.IsNullOrWhiteSpace(parentDir))
         {
             candidate = Path.Combine(parentDir, preferredSubfolder, exeName + exeExt);
+        }
+
+        // Backward-compat: older builds used KillTheBrainrot*.exe.
+        if (!File.Exists(candidate))
+        {
+            var legacyExeName = preferred == RendererBackend.DirectX ? "KillTheBrainrot.DX" : "KillTheBrainrot";
+            var legacy = Path.Combine(baseDir, legacyExeName + exeExt);
+            if (!File.Exists(legacy) && !string.IsNullOrWhiteSpace(parentDir))
+            {
+                legacy = Path.Combine(parentDir, preferredSubfolder, legacyExeName + exeExt);
+            }
+
+            if (File.Exists(legacy))
+            {
+                candidate = legacy;
+            }
         }
 
         if (!File.Exists(candidate))
