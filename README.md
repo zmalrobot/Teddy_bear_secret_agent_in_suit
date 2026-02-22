@@ -1,67 +1,63 @@
-# Teddy bear secret agent in suit
+# Teddy Bear Secret Agent In Suit
 
-A small 2D action game built with **MonoGame (DesktopGL)** on **.NET 8**.
+## Game mechanics and info
 
-- Runtime-loaded assets (no MGCB content pipeline) — everything under `Content/` is copied next to the build output.
-- Levels, translations, and some player equipment are data-driven via JSON.
+**What it is**
 
-## Tech stack
+A small 2D action/platform shooter built on MonoGame. Assets are loaded at runtime (no MGCB pipeline): the `Content/` folder is expected next to the executable.
 
-- .NET 8 (`net8.0`)
-- MonoGame DesktopGL (`MonoGame.Framework.DesktopGL`)
-- Font rendering: `FontStashSharp.MonoGame`
-- Image loading: `SixLabors.ImageSharp`
+**Core loop**
 
-## Getting started
+- Pick a level (or Continue) → play → clear enemies → reach the exit.
+- Progress is level-based: completing a level unlocks the next one and marks it as the current Continue target.
 
-### Prerequisites
-
-- Install **.NET SDK 8**
-- A GPU/driver that supports OpenGL (MonoGame DesktopGL)
-
-### Build
-
-```bash
-dotnet build .\Game.sln
-```
-
-### Run
-
-```bash
-dotnet run --project .\Game\Game.csproj
-```
-
-### Watch (dev loop)
-
-```bash
-dotnet watch run --project .\Game.sln
-```
-
-## Controls
-
-### In-game
+**Controls**
 
 - Move: `A/D` or `Left/Right`
 - Run (hold): `Shift`
 - Jump (press): `W` or `Up`
 - Fire: `Space` / `LeftCtrl` / `Z` / `LeftAlt`
-- Pause: `Esc`
+- Pause / Back: `Esc`
 
-### Menus
+Menu navigation:
 
-- Navigate: `Up/Down` (and `Left/Right` in Options)
+- Up/Down/Left/Right (in Options)
 - Select: `Enter`
 - Back: `Esc`
 
-## Content & data
+**Progress, settings, and save locations**
 
-All game data ships in the `Content/` folder and is copied to the output directory on build.
+- The game persists player progress + options in a per-user JSON file.
+- Windows (new): `%LOCALAPPDATA%\TeddyBearSecretAgentInSuit\player.json`
+- Legacy (older builds): `%LOCALAPPDATA%\KillTheBrainrot\player.json`
 
-### Levels
+What’s stored there (high level):
 
-Level definitions live in `Content/Levels/*.json` and are loaded at runtime.
+- Lives / HP defaults
+- Level availability and the current Continue level
+- Options (renderer backend, resolution/window mode, VSync/max framerate, audio volumes, language/locale, selected gun)
 
-Minimum required fields:
+**Player tuning and weapons (shipped config)**
+
+`Game/Content/Player/player.json` is the shipped, read-only gameplay config loaded from `Content/` at runtime:
+
+- `Tuning`: movement, jump, gravity, fire rate clamps, animation FPS, etc.
+- `Guns`: list of weapons with `Name`, `Path` (texture path under `Content/`), `FireRate`, `Enabled`
+
+In-level weapon pickups can switch the selected gun by writing the chosen gun path into the persisted settings.
+
+**Levels and data-driven content**
+
+Levels are JSON files in `Content/Levels/*.json` and are loaded at runtime.
+
+Key points:
+
+- `LevelBackground` is used to derive the “level key”. Preferred format: `Backgrounds/<LevelKey>/Background`.
+- Placed `Tiles` / `Objects` use `TexturePath` relative to `Content/Backgrounds/<LevelKey>/`.
+  - Example: `"Tiles/Floor01"` resolves to `Content/Backgrounds/<LevelKey>/Tiles/Floor01.png`.
+- Enemies reference `EnemyId`, which maps to `Content/Enemies/<id>/...`.
+
+Minimal level example:
 
 ```json
 {
@@ -69,78 +65,120 @@ Minimum required fields:
   "LevelName": "Battleground 01",
   "LevelBackground": "Backgrounds/Battleground01/Background",
   "LevelMusic": "Music/Battleground01.ogg",
-  "EnemiesToKill": [
-    { "EnemyId": 1, "Count": 10 },
-    { "EnemyId": 2, "Count": 5 }
+  "Player": { "Position": { "X": 96, "Y": 616 }, "Movement": "Idle" },
+  "Tiles": [
+    {
+      "TexturePath": "Tiles/Floor01",
+      "Position": { "X": 0, "Y": 680 },
+      "Collider": { "X": 0, "Y": 680, "Width": 320, "Height": 32 },
+      "IsTrigger": false,
+      "Interaction": "None"
+    }
+  ],
+  "Objects": [],
+  "Enemies": [
+    {
+      "EnemyId": 1,
+      "Name": "Guard",
+      "Type": "Patrol",
+      "IsBoss": false,
+      "FireRate": 1.4,
+      "Health": 3,
+      "Lives": 1,
+      "Position": { "X": 420, "Y": 616 },
+      "Collider": { "X": 420, "Y": 616, "Width": 32, "Height": 64 }
+    }
   ]
 }
 ```
 
-Notes:
+Interaction volumes are authored as placed Tiles/Objects with an `Interaction` value. Supported interaction IDs include:
 
-- `LevelBackground` is a folder path *relative to* `Content/`.
-- `LevelMusic` is a file path *relative to* `Content/`.
-- `EnemiesToKill` entries point at subfolders under `Content/Enemies/` (e.g. `Content/Enemies/1`, `Content/Enemies/2`, …).
+- `LevelEnd` (exit; only works when all active enemies are defeated)
+- `Checkpoint` (updates respawn)
+- `Heal`, `FullHeal`, `RemoveLifePoint`, `RemoveLives`, `InstaDeath`
+- `WeaponPickup` (uses `WeaponToUnlock` to match a gun `Name` from `Content/Player/player.json`)
+- `InvisibleWall` (treated as a solid collider)
+- `EnemyWall` (pushes enemies back from a volume)
 
-### Translations
+## Level editor and info
 
-Translations live in `Content/Translations/*.json`.
+The level editor is a separate MonoGame app that edits the same runtime JSON format the game loads.
 
-Schema (high level):
+**What it edits**
 
-- `LanguageName`: display name in Options
-- `DefalutLanguage`: whether it’s considered the default
-- `CurrentLanguage`: which language is currently marked current
-- `Strings`: key/value map (e.g. `"menu.options"`, `"hud.score"`)
+- Levels: `Content/Levels/<LevelKey>.json`
+- Level-specific art: `Content/Backgrounds/<LevelKey>/(Tiles|Objects|Background)`
+- Enemy placement/overrides: type (`Patrol`/`Charger`/`Turret`), boss flag, fire rate, health, lives
+- Interaction volumes (via Tiles/Objects): `Interaction` + optional `WeaponToUnlock`
+- Player spawn position and starting movement
+- Player config editor (global): edits the JSON at `Content/Player/player.json` (tuning + guns)
 
-The game loads a startup translation on boot and you can switch languages in **Options → Language**.
+**Content root selection**
 
-### Player equipment (guns)
+The editor does not copy the game’s `Content/` folder into its build output during normal builds. Instead it points at a content root:
 
-`Content/Player/player.json` contains the **read-only equipment config** (guns list, fire rate, enabled flag).
+- Default: `<editor exe folder>/Content`
+- Auto-detect: will try to find `Game/Content` in parent folders on first run
+- Manual: choose a folder path in the editor UI and it is persisted in:
+  - `%APPDATA%\TeddyBearSecretAgentInSuit\LevelEditor\settings.json` (legacy: `%APPDATA%\KillTheBrainrot\LevelEditor\settings.json`)
 
-Important distinction:
+**Editor controls**
 
-- `Content/Player/player.json`: shipped config bundled with the game.
-- Save/progress file: stored in your user profile (see below).
+- `Ctrl+S`: Save
+- `Ctrl+N`: New level
+- `Delete`: Delete selected entity
+- `F1`: Toggle collider overlay
+- `F2`: Toggle grid
+- Middle mouse drag: Pan camera
 
-## Saves & settings
+**Coordinate system / grid**
 
-Progress/settings are saved to your local user profile:
+- Authoring uses a 32x32 grid with positions stored in “pixel-art units”.
+- The runtime scales authored pixels by a constant world scale so the game and editor share the same coordinate system.
 
-- Windows: `%LOCALAPPDATA%\TeddyBearSecretAgentInSuit\player.json` (new)
-- Legacy (older builds): `%LOCALAPPDATA%\KillTheBrainrot\player.json`
+## Compiling and script info
 
-What’s persisted there:
+### Build and run (dev)
 
-- Current/available levels
-- Lives/HP
-- Options (resolution, window mode, audio, language, selected gun, etc.)
+Prerequisites:
 
-To hard-reset progress you can either:
+- Install .NET SDK 8
+- OpenGL-capable GPU/driver (DesktopGL)
 
-- Use **Start New Game** from the main menu, or
-- Delete the save file above (the game will recreate it on next launch)
+Common commands:
 
-## Project structure
+```powershell
+# Build everything
+dotnet build .\Game.sln
 
-- `src/Core`: engine-like services (camera, input, timing, localization, settings)
-- `src/Domain`: gameplay entities/systems (player, enemies, bullets, collisions, waves)
-- `src/Presentation`: game states and UI rendering (menus, pause, HUD)
-- `src/Content`: runtime asset loading and procedural placeholders
-- `Content/`: shipped assets and data
-- `docs/`: internal docs (see pixel art brief)
-- `tools/`: helper scripts
+# Run the OpenGL game build
+dotnet run --project .\Game\Game.csproj
 
-## Tools
+# Hot loop
+dotnet watch run --project .\Game.sln
+```
 
-- `tools/generate_player_spritesheet.py`: generates placeholder sprite sheets (requires Python + Pillow).
+### Projects overview
 
-## Troubleshooting
+- `Game` (DesktopGL, `net8.0`): main OpenGL build.
+- `GameDx` (WindowsDX, `net8.0-windows`): Windows-only DirectX build. It links the shared source files from `Game/src` and compiles with `RENDERER_DIRECTX`.
+- `Launcher` (console app): starts the preferred renderer build from `OpenGL/` or `DirectX/` based on the saved `Renderer` setting in the user’s `player.json`.
+- `LevelEditor` (DesktopGL, `net8.0-windows`): Windows editor app.
 
-- **No music / music won’t play**: DesktopGL commonly works best with `ogg`/`wav`. `mp3` may fail depending on platform/codec support.
-- **Missing content**: ensure the `Content/` folder is present next to the built executable output (it should be copied automatically by the project file).
+### Packaging/build scripts
 
----
+- `build.cmd`: CMD wrapper that runs `build.ps1`.
+- `build.ps1`:
+  - Interactively bumps versions (Editor + Game)
+  - Runs `dotnet publish` for:
+    - `LevelEditor` → `Build/Editor/<version>`
+    - `Launcher` + `Game` (OpenGL) + `GameDx` (DirectX) → `Build/Game/<version>`
+  - Mirrors chosen versions to `Build/Latest/Editor` and `Build/Latest/Game`
+  - Prunes older builds (keeps the most recent 5)
+  - Optionally runs `createInstaller.ps1`
 
-If you’d like, I can also add badges, screenshots, and a short “Contributing” section once you tell me whether this repo is public/open-source or private/internal.
+- `createInstaller.ps1`:
+  - Requires Inno Setup compiler at `Tools/InnoSetup/ISCC.exe`
+  - Generates a temporary `.iss` file and compiles an installer
+  - Outputs into `Build/Latest/Installer` and deletes older installer artifacts there
