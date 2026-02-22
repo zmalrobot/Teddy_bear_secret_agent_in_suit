@@ -21,8 +21,10 @@ public sealed class LevelEditorGame : Game
 
     private FontSystem? _startupFontSystem;
     private DynamicSpriteFont? _startupFont;
+    private DynamicSpriteFont? _startupSubtitleFont;
     private string _startupVersionText = string.Empty;
     private AnimatedGifTexture? _startupGif;
+    private Texture2D? _startupIcon;
 
     public LevelEditorGame()
     {
@@ -59,6 +61,7 @@ public sealed class LevelEditorGame : Game
         _startupVersionText = "Level Editor v" + EditorVersion.GetDisplayVersion();
         TryInitStartupFont();
         TryInitStartupGif();
+        TryInitStartupIcon();
 
         BlipBlopClone.Services.Platform.WindowsNativeWindowIcon.TryApplyFromExe(Window);
     }
@@ -113,9 +116,13 @@ public sealed class LevelEditorGame : Game
             _startupFontSystem?.Dispose();
             _startupFontSystem = null;
             _startupFont = null;
+            _startupSubtitleFont = null;
 
             _startupGif?.Dispose();
             _startupGif = null;
+
+            _startupIcon?.Dispose();
+            _startupIcon = null;
         }
 
         base.Dispose(disposing);
@@ -129,10 +136,45 @@ public sealed class LevelEditorGame : Game
         {
             var viewport = GraphicsDevice.Viewport;
 
-            var title = "Level Editor";
+            var title = "Teddy bear secret agent in suit";
+            var subtitle = "Game editor";
+
             var titleSize = _startupFont.MeasureString(title);
-            var titlePos = new Vector2((viewport.Width - titleSize.X) / 2f, (viewport.Height - titleSize.Y) / 2f);
+            var subtitleFont = _startupSubtitleFont ?? _startupFont;
+            var subtitleSize = subtitleFont.MeasureString(subtitle);
+
+            const float spacingTitleToSubtitle = 10f;
+            const float spacingSubtitleToIcon = 14f;
+
+            var iconScale = 1f;
+            var iconDrawW = 0f;
+            var iconDrawH = 0f;
+            if (_startupIcon != null)
+            {
+                var desiredW = 160f;
+                iconScale = desiredW / _startupIcon.Width;
+                iconDrawW = _startupIcon.Width * iconScale;
+                iconDrawH = _startupIcon.Height * iconScale;
+            }
+
+            var blockHeight = titleSize.Y + spacingTitleToSubtitle + subtitleSize.Y + (_startupIcon != null ? (spacingSubtitleToIcon + iconDrawH) : 0f);
+            var startY = (viewport.Height - blockHeight) / 2f - 80f;
+            if (startY < 24f)
+            {
+                startY = 24f;
+            }
+
+            var titlePos = new Vector2((viewport.Width - titleSize.X) / 2f, startY);
             sb.DrawString(_startupFont, title, titlePos, Color.White);
+
+            var subtitlePos = new Vector2((viewport.Width - subtitleSize.X) / 2f, titlePos.Y + titleSize.Y + spacingTitleToSubtitle);
+            sb.DrawString(subtitleFont, subtitle, subtitlePos, new Color(220, 220, 220));
+
+            if (_startupIcon != null)
+            {
+                var iconPos = new Vector2((viewport.Width - iconDrawW) / 2f, subtitlePos.Y + subtitleSize.Y + spacingSubtitleToIcon);
+                sb.Draw(_startupIcon, iconPos, null, Color.White, 0f, Vector2.Zero, iconScale, SpriteEffects.None, 0f);
+            }
 
             const int pad = 16;
             var vSize = _startupFont.MeasureString(_startupVersionText);
@@ -173,6 +215,7 @@ public sealed class LevelEditorGame : Game
 
         _startupFontSystem.AddFont(File.ReadAllBytes(fontPath));
         _startupFont = _startupFontSystem.GetFont(28);
+        _startupSubtitleFont = _startupFontSystem.GetFont(20);
     }
 
     private static string? TryFindEditorFontPath()
@@ -246,6 +289,61 @@ public sealed class LevelEditorGame : Game
                 }
 
                 // Requested: use Game\Content\Loading\three_dots.gif when available.
+                var c2 = Path.Combine(dir.FullName, "Game", "Content", rel);
+                if (File.Exists(c2))
+                {
+                    return c2;
+                }
+
+                dir = dir.Parent;
+            }
+        }
+        catch
+        {
+            // Ignore.
+        }
+
+        return null;
+    }
+
+    private void TryInitStartupIcon()
+    {
+        var iconPath = TryFindStartupIconPath();
+        if (iconPath == null)
+        {
+            return;
+        }
+
+        try
+        {
+            _startupIcon?.Dispose();
+            using var stream = File.OpenRead(iconPath);
+            _startupIcon = Texture2D.FromStream(GraphicsDevice, stream);
+        }
+        catch
+        {
+            _startupIcon?.Dispose();
+            _startupIcon = null;
+        }
+    }
+
+    private static string? TryFindStartupIconPath()
+    {
+        const string rel = "Icon\\LevelEditorIcon.png";
+
+        try
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            for (var i = 0; i < 10 && dir is not null; i++)
+            {
+                // Packaged editor may ship Content/ next to exe.
+                var c1 = Path.Combine(dir.FullName, "Content", rel);
+                if (File.Exists(c1))
+                {
+                    return c1;
+                }
+
+                // Requested: use Game\Content\Icon\LevelEditorIcon.png when available.
                 var c2 = Path.Combine(dir.FullName, "Game", "Content", rel);
                 if (File.Exists(c2))
                 {
