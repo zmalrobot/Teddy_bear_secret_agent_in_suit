@@ -108,7 +108,21 @@ public sealed class LevelJsonSerializer
         var pos = new Vector2(dto.Position.X, dto.Position.Y);
         var col = new Microsoft.Xna.Framework.Rectangle(dto.Collider.X, dto.Collider.Y, dto.Collider.Width, dto.Collider.Height);
         var type = string.IsNullOrWhiteSpace(dto.Type) ? "Patrol" : dto.Type;
-        return new PlacedEnemy(dto.EnemyId, pos, col, dto.Name ?? string.Empty, type, dto.IsBoss);
+
+        // Back-compat: old files won't have these. Keep 0 as "use runtime defaults".
+        // But for the editor UX, populate defaults if missing so the inspector shows meaningful values.
+        var fireRate = dto.FireRate;
+        var health = dto.Health;
+        var lives = dto.Lives;
+
+        if (fireRate <= 0f)
+            fireRate = GetDefaultEnemyFireRate(type);
+        if (health <= 0)
+            health = GetDefaultEnemyHealth(type);
+        if (lives <= 0)
+            lives = 1;
+
+        return new PlacedEnemy(dto.EnemyId, pos, col, dto.Name ?? string.Empty, type, dto.IsBoss, fireRate, health, lives);
     }
 
     private static PlacedEntityDto ToDto(PlacedEntity e)
@@ -134,9 +148,27 @@ public sealed class LevelJsonSerializer
             Name = e.Name ?? string.Empty,
             Type = string.IsNullOrWhiteSpace(e.Type) ? "Patrol" : e.Type,
             IsBoss = e.IsBoss,
+            FireRate = e.FireRate,
+            Health = e.Health,
+            Lives = e.Lives,
             Position = new PositionDto { X = e.Position.X, Y = e.Position.Y },
             Collider = new ColliderDto { X = e.Collider.X, Y = e.Collider.Y, Width = e.Collider.Width, Height = e.Collider.Height },
         };
+    }
+
+    private static int GetDefaultEnemyHealth(string type)
+    {
+        if (string.Equals(type, "Turret", StringComparison.OrdinalIgnoreCase)) return 6;
+        if (string.Equals(type, "Charger", StringComparison.OrdinalIgnoreCase)) return 4;
+        return 3; // Patrol
+    }
+
+    private static float GetDefaultEnemyFireRate(string type)
+    {
+        // Interpreted as seconds between attacks/shots.
+        if (string.Equals(type, "Turret", StringComparison.OrdinalIgnoreCase)) return 1.8f;
+        if (string.Equals(type, "Charger", StringComparison.OrdinalIgnoreCase)) return 2.5f;
+        return 1.4f; // Patrol
     }
 
     private static bool ShouldBeTrigger(string interaction, bool fallback)

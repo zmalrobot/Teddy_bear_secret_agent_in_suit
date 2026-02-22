@@ -14,6 +14,26 @@ function Parse-Version {
     }
 }
 
+function Read-VersionWithDefault {
+    param(
+        [Parameter(Mandatory = $true)][string]$Label,
+        [Parameter(Mandatory = $true)][Version]$DefaultVersion
+    )
+
+    while ($true) {
+        $text = Read-Host ("New {0} version [{1}]" -f $Label, $DefaultVersion.ToString())
+        if ([string]::IsNullOrWhiteSpace($text)) {
+            return $DefaultVersion
+        }
+
+        try {
+            return Parse-Version -Text $text -Label $Label
+        } catch {
+            Write-Host $_ -ForegroundColor Yellow
+        }
+    }
+}
+
 function Get-ProjectVersion {
     param([Parameter(Mandatory = $true)][string]$CsprojPath)
 
@@ -172,13 +192,8 @@ Write-Host "  Editor: $oldEditorVersion"
 Write-Host "  Game  : $oldGameVersion"
 Write-Host ""
 
-$newEditorText = Read-Host "New Editor version (Enter to keep $oldEditorVersion)"
-if ([string]::IsNullOrWhiteSpace($newEditorText)) { $newEditorText = $oldEditorVersion.ToString() }
-$newEditorVersion = Parse-Version -Text $newEditorText -Label 'Editor'
-
-$newGameText = Read-Host "New Game version (Enter to keep $oldGameVersion)"
-if ([string]::IsNullOrWhiteSpace($newGameText)) { $newGameText = $oldGameVersion.ToString() }
-$newGameVersion = Parse-Version -Text $newGameText -Label 'Game'
+$newEditorVersion = Read-VersionWithDefault -Label 'Editor' -DefaultVersion $oldEditorVersion
+$newGameVersion = Read-VersionWithDefault -Label 'Game' -DefaultVersion $oldGameVersion
 
 if ($newEditorVersion -lt $oldEditorVersion) {
     throw "Editor version cannot go backwards. Current=$oldEditorVersion New=$newEditorVersion"
@@ -236,5 +251,17 @@ Sync-Directory -SourceDir $gameOut -DestDir $latestGame
 
 Prune-Builds -BaseDir (Join-Path $buildRoot 'Editor') -MaxBuilds 5
 Prune-Builds -BaseDir (Join-Path $buildRoot 'Game') -MaxBuilds 5
+
+Write-Host "" 
+$createInstaller = Read-Host "Create installer ZIP too? (y/N)"
+if (-not [string]::IsNullOrWhiteSpace($createInstaller) -and $createInstaller.Trim().ToLowerInvariant() -in @('y', 'yes')) {
+    $installerScript = Join-Path $repoRoot 'createInstaller.ps1'
+    if (-not (Test-Path -LiteralPath $installerScript)) {
+        throw "Installer script not found: $installerScript"
+    }
+
+    Write-Host "Creating installer..." -ForegroundColor Cyan
+    & $installerScript
+}
 
 Write-Host "Done." -ForegroundColor Green

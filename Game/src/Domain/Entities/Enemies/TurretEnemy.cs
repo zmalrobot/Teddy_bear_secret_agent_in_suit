@@ -12,11 +12,24 @@ namespace BlipBlopClone.Domain.Entities;
 public sealed class TurretEnemy : Enemy
 {
     private float _fireTimer;
+    private float _fireIntervalSeconds;
 
     public TurretEnemy(Texture2D texture, Vector2 position, Func<Vector2> playerPositionProvider, IBulletFactory bulletFactory)
         : base(texture, position, playerPositionProvider, bulletFactory, health: 6)
     {
+        _fireIntervalSeconds = 1.8f;
         _fireTimer = 0.8f;
+    }
+
+    public override void SetFireIntervalSeconds(float seconds)
+    {
+        if (seconds <= 0f)
+        {
+            return;
+        }
+
+        _fireIntervalSeconds = Math.Clamp(seconds, 0.05f, 999f);
+        _fireTimer = Math.Min(_fireTimer, _fireIntervalSeconds);
     }
 
     protected override void UpdateBehavior(GameTime gameTime)
@@ -25,7 +38,7 @@ public sealed class TurretEnemy : Enemy
         _fireTimer -= dt;
         if (_fireTimer <= 0f)
         {
-            _fireTimer = 1.8f;
+            _fireTimer = _fireIntervalSeconds;
             FireSpread();
         }
     }

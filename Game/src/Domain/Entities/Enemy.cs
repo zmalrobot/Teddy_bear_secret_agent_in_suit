@@ -19,6 +19,8 @@ public abstract class Enemy : Entity
     protected readonly Func<Vector2> PlayerPositionProvider;
     protected readonly IBulletFactory BulletFactory;
     private int _health;
+    private int _maxHealth;
+    private int _livesRemaining;
     private bool _isDying;
     private bool _justDefeated;
 
@@ -27,7 +29,9 @@ public abstract class Enemy : Entity
     {
         PlayerPositionProvider = playerPositionProvider;
         BulletFactory = bulletFactory;
-        _health = health;
+        _health = Math.Max(1, health);
+        _maxHealth = _health;
+        _livesRemaining = 1;
 
         StructuredLog.Info("AI", nameof(Enemy), nameof(Enemy), "Enemy spawned", new
         {
@@ -38,6 +42,10 @@ public abstract class Enemy : Entity
     }
 
     public event Action<Bullet>? BulletFired;
+
+    public int Health => _health;
+    public int MaxHealth => _maxHealth;
+    public int LivesRemaining => _livesRemaining;
 
     public bool IsBoss { get; set; }
 
@@ -209,6 +217,24 @@ public abstract class Enemy : Entity
         }, Id.ToString());
     }
 
+    public void SetHealth(int health)
+    {
+        health = Math.Max(1, health);
+        _health = health;
+        _maxHealth = health;
+    }
+
+    public void SetLives(int lives)
+    {
+        _livesRemaining = Math.Max(1, lives);
+    }
+
+    // Optional hook for enemy-specific fire cadence tuning.
+    // Interpreted as seconds between attacks/shots.
+    public virtual void SetFireIntervalSeconds(float seconds)
+    {
+    }
+
     public override void TakeDamage(int amount, Vector2? hitDirection = null)
     {
         if (_isDying)
@@ -236,6 +262,29 @@ public abstract class Enemy : Entity
 
         if (_health <= 0)
         {
+            // Multi-life enemies: consume a life and reset health.
+            // Only the final life triggers the "defeated"/death flow.
+            if (_livesRemaining > 1)
+            {
+                _livesRemaining--;
+                _health = _maxHealth;
+                Velocity = Vector2.Zero;
+                Animator?.Play(ClipHurt);
+                Animator?.Restart();
+
+                StructuredLog.Info("AI", nameof(Enemy), nameof(TakeDamage), "Enemy life consumed", new
+                {
+                    enemyType = GetType().Name,
+                    damage = amount,
+                    healthBefore = before,
+                    livesRemaining = _livesRemaining,
+                    resetHealth = _health,
+                    hitDirection = hitDirection.HasValue ? new { x = hitDirection.Value.X, y = hitDirection.Value.Y } : null
+                }, Id.ToString());
+
+                return;
+            }
+
             _isDying = true;
             _justDefeated = true;
             Velocity = Vector2.Zero;

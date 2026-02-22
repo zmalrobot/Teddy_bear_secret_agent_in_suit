@@ -28,10 +28,10 @@ public sealed class EnemyFactory
 
     public Enemy Create(int enemyId, Vector2 position)
     {
-        return Create(enemyId, position, typeOverride: null, displayName: null, isBoss: false);
+        return Create(enemyId, position, typeOverride: null, displayName: null, isBoss: false, fireRate: 0f, health: 0, lives: 0);
     }
 
-    public Enemy Create(int enemyId, Vector2 position, string? typeOverride, string? displayName, bool isBoss)
+    public Enemy Create(int enemyId, Vector2 position, string? typeOverride, string? displayName, bool isBoss, float fireRate, int health, int lives)
     {
         var type = TryParseEnemyType(typeOverride, out var parsed) ? parsed : MapEnemyType(enemyId);
         var visual = TryGetVisual(enemyId) ?? _fallbackVisual;
@@ -50,6 +50,14 @@ public sealed class EnemyFactory
         enemy.IsBoss = isBoss;
         enemy.DisplayName = displayName ?? string.Empty;
 
+        // Per-instance overrides authored by the editor.
+        if (health > 0)
+            enemy.SetHealth(health);
+        if (lives > 0)
+            enemy.SetLives(lives);
+        if (fireRate > 0f)
+            enemy.SetFireIntervalSeconds(fireRate);
+
         StructuredLog.Info("AI", nameof(EnemyFactory), nameof(Create), "Enemy created", new
         {
             enemyId,
@@ -58,7 +66,9 @@ public sealed class EnemyFactory
             position = new { x = position.X, y = position.Y },
             floorY = enemy.FloorY,
             isBoss,
-            displayName = enemy.DisplayName
+            displayName = enemy.DisplayName,
+            overrides = new { fireRate, health, lives },
+            effective = new { enemy.Health, enemy.MaxHealth, enemy.LivesRemaining }
         }, enemy.Id.ToString());
 
         return enemy;

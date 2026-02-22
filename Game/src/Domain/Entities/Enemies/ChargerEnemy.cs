@@ -13,7 +13,7 @@ public sealed class ChargerEnemy : Enemy
 {
     private readonly float _triggerRange;
     private readonly float _chargeSpeed;
-    private readonly float _cooldownDuration;
+    private float _cooldownDuration;
     private float _cooldown;
     private Vector2 _chargeDirection;
 
@@ -23,6 +23,17 @@ public sealed class ChargerEnemy : Enemy
         _triggerRange = triggerRange;
         _chargeSpeed = chargeSpeed;
         _cooldownDuration = cooldownDuration;
+    }
+
+    public override void SetFireIntervalSeconds(float seconds)
+    {
+        if (seconds <= 0f)
+        {
+            return;
+        }
+
+        _cooldownDuration = Math.Clamp(seconds, 0.05f, 999f);
+        _cooldown = Math.Min(_cooldown, _cooldownDuration);
     }
 
     protected override void UpdateBehavior(GameTime gameTime)

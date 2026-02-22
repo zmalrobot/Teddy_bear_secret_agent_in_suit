@@ -29,6 +29,19 @@
         "/^powershell -NoProfile -ExecutionPolicy Bypass -File \\.\\\\createInstaller\\.ps1$/": {
             "approve": true,
             "matchCommandLine": true
+        },
+        "/^powershell -NoProfile -Command \"Add-Type -AssemblyName System\\.IO\\.Compression\\.FileSystem; \\$zip=Get-ChildItem -LiteralPath \\.\\\\Build\\\\Latest\\\\Installer -Filter \\*\\.zip \\| Sort-Object LastWriteTime -Descending \\| Select-Object -First 1; \\[IO\\.Compression\\.ZipFile\\]::OpenRead\\(\\$zip\\.FullName\\)\\.Entries \\| Select-Object -First 20 FullName \\| Format-Table -AutoSize \\| Out-String\"$/": {
+            "approve": true,
+            "matchCommandLine": true
+        },
+        "EOF": true,
+        "/^powershell -NoProfile -Command \"\\$errors=\\$null; \\[void\\]\\[System\\.Management\\.Automation\\.Language\\.Parser\\]::ParseFile\\(\\(Resolve-Path \\.\\\\build\\.ps1\\), \\[ref\\]\\$null, \\[ref\\]\\$errors\\); if\\(\\$errors -and \\$errors\\.Count\\)\\{ \\$errors \\| Format-List \\| Out-String; exit 1 \\} else \\{ 'build\\.ps1 syntax OK' \\}\"$/": {
+            "approve": true,
+            "matchCommandLine": true
+        },
+        "/^powershell -NoProfile -Command \"\\$parseErrors=\\$null; \\[void\\]\\[System\\.Management\\.Automation\\.Language\\.Parser\\]::ParseFile\\(\\(Resolve-Path \\.\\\\createInstaller\\.ps1\\), \\[ref\\]\\$null, \\[ref\\]\\$parseErrors\\); if\\(\\$parseErrors -and \\$parseErrors\\.Count\\)\\{ \\$parseErrors \\| Format-List \\| Out-String; exit 1 \\} else \\{ 'createInstaller\\.ps1 syntax OK' \\}\"$/": {
+            "approve": true,
+            "matchCommandLine": true
         }
     }
 }

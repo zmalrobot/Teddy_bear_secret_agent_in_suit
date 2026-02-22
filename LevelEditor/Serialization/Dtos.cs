@@ -40,6 +40,11 @@ public sealed class PlacedEnemyDto
     [JsonPropertyName("Type")] public string Type { get; set; } = "Patrol";
     [JsonPropertyName("IsBoss")] public bool IsBoss { get; set; }
 
+    // Optional overrides (0 => runtime default).
+    [JsonPropertyName("FireRate")] public float FireRate { get; set; }
+    [JsonPropertyName("Health")] public int Health { get; set; }
+    [JsonPropertyName("Lives")] public int Lives { get; set; }
+
     [JsonPropertyName("Position")] public PositionDto Position { get; set; } = new();
     [JsonPropertyName("Collider")] public ColliderDto Collider { get; set; } = new();
 }

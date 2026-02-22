@@ -80,6 +80,12 @@ public sealed class PlacedEnemyConfig
     public string Type { get; set; } = "Patrol";
     public bool IsBoss { get; set; }
 
+    // Optional per-enemy overrides authored by LevelEditor (0 => runtime default).
+    // FireRate is interpreted as seconds between attacks/shots.
+    public float FireRate { get; set; }
+    public int Health { get; set; }
+    public int Lives { get; set; }
+
     public LevelPositionConfig Position { get; set; } = new();
 }
 

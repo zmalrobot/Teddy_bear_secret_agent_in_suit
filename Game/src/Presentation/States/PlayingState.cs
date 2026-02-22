@@ -438,7 +438,7 @@ public sealed class PlayingState : IGameState
 
             // Level is authored in pixel-art units; runtime uses scaled pixels.
             var worldPos = new Vector2(cfg.Position.X, cfg.Position.Y) * WorldRenderScale;
-            var enemy = _enemyFactory.Create(cfg.EnemyId, worldPos, cfg.Type, cfg.Name, cfg.IsBoss);
+            var enemy = _enemyFactory.Create(cfg.EnemyId, worldPos, cfg.Type, cfg.Name, cfg.IsBoss, cfg.FireRate, cfg.Health, cfg.Lives);
             enemies.Add(enemy);
         }
 

@@ -15,6 +15,7 @@ public sealed class PatrolEnemy : Enemy
     private readonly float _moveSpeed;
     private readonly Vector2 _origin;
     private float _fireTimer;
+    private float _fireIntervalSeconds;
     private int _direction = 1;
 
     public PatrolEnemy(Texture2D texture, Vector2 position, Func<Vector2> playerPositionProvider, IBulletFactory bulletFactory, float patrolDistance = 160f, float moveSpeed = 110f)
@@ -23,7 +24,19 @@ public sealed class PatrolEnemy : Enemy
         _origin = position;
         _patrolDistance = patrolDistance;
         _moveSpeed = moveSpeed;
+        _fireIntervalSeconds = 1.4f;
         _fireTimer = 1f;
+    }
+
+    public override void SetFireIntervalSeconds(float seconds)
+    {
+        if (seconds <= 0f)
+        {
+            return;
+        }
+
+        _fireIntervalSeconds = Math.Clamp(seconds, 0.05f, 999f);
+        _fireTimer = Math.Min(_fireTimer, _fireIntervalSeconds);
     }
 
     protected override void UpdateBehavior(GameTime gameTime)
@@ -59,7 +72,7 @@ public sealed class PatrolEnemy : Enemy
         _fireTimer -= dt;
         if (_fireTimer <= 0f)
         {
-            _fireTimer = 1.4f;
+            _fireTimer = _fireIntervalSeconds;
             EmitBullet(DirectionToPlayer());
         }
     }

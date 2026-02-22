@@ -97,6 +97,9 @@ public sealed class EditorApp : IDisposable
     private bool _enemyTypeDropdownOpen;
     private int _enemyTypeDropdownScroll;
     private string _enemyNameBuf = "";
+    private string _enemyFireRateBuf = "";
+    private string _enemyHealthBuf = "";
+    private string _enemyLivesBuf = "";
 
     private const int TopBarButtonHeight = 32;
 
@@ -876,6 +879,49 @@ public sealed class EditorApp : IDisposable
                 _selectedEnemy.IsBoss = newBoss;
             }
             y += 30;
+
+            // Enemy tuning
+            Widgets.Label(sb, ui, new Vector2(x, y + 6), "FireRate");
+            var frRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
+            Widgets.TextBox(sb, ui, frRect, ref _enemyFireRateBuf, out var frCommitted, enabled: true);
+            if (frCommitted)
+            {
+                if (float.TryParse(_enemyFireRateBuf, NumberStyles.Float, CultureInfo.InvariantCulture, out var fr)
+                    || float.TryParse(_enemyFireRateBuf, out fr))
+                {
+                    _selectedEnemy.FireRate = Math.Clamp(fr, 0f, 999f);
+                    _enemyFireRateBuf = _selectedEnemy.FireRate.ToString(CultureInfo.InvariantCulture);
+                }
+            }
+            y += 34;
+
+            Widgets.Label(sb, ui, new Vector2(x, y + 6), "Health");
+            var hpRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
+            Widgets.TextBox(sb, ui, hpRect, ref _enemyHealthBuf, out var hpCommitted, enabled: true);
+            if (hpCommitted)
+            {
+                if (int.TryParse(_enemyHealthBuf, NumberStyles.Integer, CultureInfo.InvariantCulture, out var hp)
+                    || int.TryParse(_enemyHealthBuf, out hp))
+                {
+                    _selectedEnemy.Health = Math.Clamp(hp, 0, 999);
+                    _enemyHealthBuf = _selectedEnemy.Health.ToString(CultureInfo.InvariantCulture);
+                }
+            }
+            y += 34;
+
+            Widgets.Label(sb, ui, new Vector2(x, y + 6), "Lives");
+            var livesRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
+            Widgets.TextBox(sb, ui, livesRect, ref _enemyLivesBuf, out var livesCommitted, enabled: true);
+            if (livesCommitted)
+            {
+                if (int.TryParse(_enemyLivesBuf, NumberStyles.Integer, CultureInfo.InvariantCulture, out var lives)
+                    || int.TryParse(_enemyLivesBuf, out lives))
+                {
+                    _selectedEnemy.Lives = Math.Clamp(lives, 0, 99);
+                    _enemyLivesBuf = _selectedEnemy.Lives.ToString(CultureInfo.InvariantCulture);
+                }
+            }
+            y += 34;
 
             Widgets.Label(sb, ui, new Vector2(x, y), $"EnemyId: {_selectedEnemy.EnemyId}", new Color(180, 180, 180));
             y += 26;
@@ -3125,7 +3171,8 @@ public sealed class EditorApp : IDisposable
             Math.Clamp(pos.Y, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - PlayerHeight)));
 
         var collider = new Rectangle((int)pos.X, (int)pos.Y, PlayerWidth, PlayerHeight);
-        var enemy = new PlacedEnemy(enemyId, name: string.Empty, type: "Patrol", isBoss: false, position: pos, collider: collider);
+        // Defaults match current runtime behaviors for the three enemy types.
+        var enemy = new PlacedEnemy(enemyId, name: string.Empty, type: "Patrol", isBoss: false, position: pos, collider: collider, fireRate: 1.4f, health: 3, lives: 1);
         _level.Enemies.Add(enemy);
         SelectEnemy(enemy);
     }
@@ -3321,6 +3368,9 @@ public sealed class EditorApp : IDisposable
         _colW = enemy.Collider.Width.ToString();
         _colH = enemy.Collider.Height.ToString();
         _enemyNameBuf = enemy.Name;
+        _enemyFireRateBuf = enemy.FireRate.ToString(CultureInfo.InvariantCulture);
+        _enemyHealthBuf = enemy.Health.ToString(CultureInfo.InvariantCulture);
+        _enemyLivesBuf = enemy.Lives.ToString(CultureInfo.InvariantCulture);
     }
 
     private void DeleteSelectedEntity()

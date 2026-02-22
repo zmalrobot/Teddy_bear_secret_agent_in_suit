@@ -28,6 +28,10 @@ x86/
 [Aa][Rr][Mm]/
 [Aa][Rr][Mm]64/
 [Aa][Rr][Mm]64[Ee][Cc]/
+
+# Repository build output folder
+/Build/
+
 bld/
 [Oo]bj/
 [Oo]ut/
