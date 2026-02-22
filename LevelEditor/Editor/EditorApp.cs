@@ -846,6 +846,8 @@ public sealed class EditorApp : IDisposable
             return;
         }
 
+        ApplyPlayerEditorBuffersToConfig();
+
         if (_playerConfig is null)
             _playerConfig = new PlayerConfigFile();
 
@@ -857,6 +859,33 @@ public sealed class EditorApp : IDisposable
 
         _playerEditorDirty = false;
         SetInlineStatus("Save OK");
+    }
+
+    private void ApplyPlayerEditorBuffersToConfig()
+    {
+        var cfg = _playerConfig;
+        if (cfg is null)
+            return;
+
+        if (int.TryParse(_lifePointsBuf, NumberStyles.Integer, CultureInfo.InvariantCulture, out var lp) || int.TryParse(_lifePointsBuf, out lp))
+            cfg.LifePoints = Math.Clamp(lp, 0, 999);
+
+        if (int.TryParse(_livesBuf, NumberStyles.Integer, CultureInfo.InvariantCulture, out var lives) || int.TryParse(_livesBuf, out lives))
+            cfg.Lives = Math.Clamp(lives, 0, 999);
+
+        if (cfg.Guns is { Count: > 0 } guns)
+        {
+            var idx = Math.Clamp(_playerGunIndex, 0, guns.Count - 1);
+            var g = guns[idx];
+
+            g.Name = _gunNameBuf ?? string.Empty;
+            g.Path = _gunPathBuf ?? string.Empty;
+
+            if (float.TryParse(_gunFireRateBuf, NumberStyles.Float, CultureInfo.InvariantCulture, out var fr) || float.TryParse(_gunFireRateBuf, out fr))
+                g.FireRate = fr;
+
+            g.Enabled = _gunEnabledBuf;
+        }
     }
 
     private enum PlayerAnim

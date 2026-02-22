@@ -62,7 +62,7 @@
   },
   "Guns": [
     {
-      "Name": "Gun 1-1",
+      "Name": "Rife",
       "Path": "Player/Gun/BaseRife.png",
       "FireRate": 2,
       "Enabled": true
