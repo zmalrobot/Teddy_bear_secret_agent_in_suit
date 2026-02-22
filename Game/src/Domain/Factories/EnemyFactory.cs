@@ -28,12 +28,15 @@ public sealed class EnemyFactory
 
     public Enemy Create(int enemyId, Vector2 position)
     {
-        var type = MapEnemyType(enemyId);
+        return Create(enemyId, position, typeOverride: null, displayName: null, isBoss: false);
+    }
+
+    public Enemy Create(int enemyId, Vector2 position, string? typeOverride, string? displayName, bool isBoss)
+    {
+        var type = TryParseEnemyType(typeOverride, out var parsed) ? parsed : MapEnemyType(enemyId);
         var visual = TryGetVisual(enemyId) ?? _fallbackVisual;
 
-        Enemy enemy;
-
-        enemy = type switch
+        Enemy enemy = type switch
         {
             EnemyType.Patrol => new PatrolEnemy(visual.Texture, position, _playerPositionProvider, _bulletFactory),
             EnemyType.Charger => new ChargerEnemy(visual.Texture, position, _playerPositionProvider, _bulletFactory),
@@ -44,16 +47,32 @@ public sealed class EnemyFactory
         enemy.ApplyVisual(visual);
         enemy.FloorY = DefaultFloorY;
 
+        enemy.IsBoss = isBoss;
+        enemy.DisplayName = displayName ?? string.Empty;
+
         StructuredLog.Info("AI", nameof(EnemyFactory), nameof(Create), "Enemy created", new
         {
             enemyId,
             enemyType = type.ToString(),
             concreteType = enemy.GetType().Name,
             position = new { x = position.X, y = position.Y },
-            floorY = enemy.FloorY
+            floorY = enemy.FloorY,
+            isBoss,
+            displayName = enemy.DisplayName
         }, enemy.Id.ToString());
 
         return enemy;
+    }
+
+    private static bool TryParseEnemyType(string? type, out EnemyType enemyType)
+    {
+        enemyType = EnemyType.Patrol;
+        if (string.IsNullOrWhiteSpace(type))
+        {
+            return false;
+        }
+
+        return Enum.TryParse(type.Trim(), ignoreCase: true, out enemyType);
     }
 
     private EnemyVisualDefinition? TryGetVisual(int enemyId)

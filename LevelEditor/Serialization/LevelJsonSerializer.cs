@@ -49,6 +49,12 @@ public sealed class LevelJsonSerializer
                 model.Objects.Add(ToObject(e));
         }
 
+        if (dto.Enemies is not null)
+        {
+            foreach (var e in dto.Enemies)
+                model.Enemies.Add(ToEnemy(e));
+        }
+
         return model;
     }
 
@@ -69,6 +75,7 @@ public sealed class LevelJsonSerializer
                 },
             Tiles = level.Tiles.Select(ToDto).ToList(),
             Objects = level.Objects.Select(ToDto).ToList(),
+            Enemies = level.Enemies.Select(ToDto).ToList(),
         };
 
         var json = JsonSerializer.Serialize(dto, _options);
@@ -96,6 +103,14 @@ public sealed class LevelJsonSerializer
         return new PlacedObject(dto.TexturePath, pos, col, isTrigger, interaction, weapon);
     }
 
+    private static PlacedEnemy ToEnemy(PlacedEnemyDto dto)
+    {
+        var pos = new Vector2(dto.Position.X, dto.Position.Y);
+        var col = new Microsoft.Xna.Framework.Rectangle(dto.Collider.X, dto.Collider.Y, dto.Collider.Width, dto.Collider.Height);
+        var type = string.IsNullOrWhiteSpace(dto.Type) ? "Patrol" : dto.Type;
+        return new PlacedEnemy(dto.EnemyId, pos, col, dto.Name ?? string.Empty, type, dto.IsBoss);
+    }
+
     private static PlacedEntityDto ToDto(PlacedEntity e)
     {
         var interaction = string.IsNullOrWhiteSpace(e.Interaction) ? "None" : e.Interaction;
@@ -108,6 +123,19 @@ public sealed class LevelJsonSerializer
             IsTrigger = ShouldBeTrigger(interaction, fallback: e.IsTrigger),
             Interaction = interaction,
             WeaponToUnlock = string.IsNullOrWhiteSpace(e.WeaponToUnlock) ? null : e.WeaponToUnlock
+        };
+    }
+
+    private static PlacedEnemyDto ToDto(PlacedEnemy e)
+    {
+        return new PlacedEnemyDto
+        {
+            EnemyId = e.EnemyId,
+            Name = e.Name ?? string.Empty,
+            Type = string.IsNullOrWhiteSpace(e.Type) ? "Patrol" : e.Type,
+            IsBoss = e.IsBoss,
+            Position = new PositionDto { X = e.Position.X, Y = e.Position.Y },
+            Collider = new ColliderDto { X = e.Collider.X, Y = e.Collider.Y, Width = e.Collider.Width, Height = e.Collider.Height },
         };
     }
 

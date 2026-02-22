@@ -12,6 +12,7 @@ public sealed class LevelFileDto
     [JsonPropertyName("Player")] public PlayerDto? Player { get; set; }
     [JsonPropertyName("Tiles")] public List<PlacedEntityDto> Tiles { get; set; } = new();
     [JsonPropertyName("Objects")] public List<PlacedEntityDto> Objects { get; set; } = new();
+    [JsonPropertyName("Enemies")] public List<PlacedEnemyDto> Enemies { get; set; } = new();
 }
 
 public sealed class PlayerDto
@@ -30,6 +31,17 @@ public sealed class PlacedEntityDto
     // Interaction metadata (optional for older level files).
     [JsonPropertyName("Interaction")] public string? Interaction { get; set; }
     [JsonPropertyName("WeaponToUnlock")] public string? WeaponToUnlock { get; set; }
+}
+
+public sealed class PlacedEnemyDto
+{
+    [JsonPropertyName("EnemyId")] public int EnemyId { get; set; }
+    [JsonPropertyName("Name")] public string Name { get; set; } = string.Empty;
+    [JsonPropertyName("Type")] public string Type { get; set; } = "Patrol";
+    [JsonPropertyName("IsBoss")] public bool IsBoss { get; set; }
+
+    [JsonPropertyName("Position")] public PositionDto Position { get; set; } = new();
+    [JsonPropertyName("Collider")] public ColliderDto Collider { get; set; } = new();
 }
 
 public sealed class PositionDto

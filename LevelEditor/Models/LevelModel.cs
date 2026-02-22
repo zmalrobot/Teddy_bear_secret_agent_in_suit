@@ -14,4 +14,5 @@ public sealed class LevelModel
     public LevelPlayer? Player { get; set; }
     public List<PlacedTile> Tiles { get; } = new();
     public List<PlacedObject> Objects { get; } = new();
+    public List<PlacedEnemy> Enemies { get; } = new();
 }

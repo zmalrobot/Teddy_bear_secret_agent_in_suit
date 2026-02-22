@@ -88,6 +88,16 @@ public sealed class EditorApp : IDisposable
     private IReadOnlyList<AssetItem> _objectAssets = Array.Empty<AssetItem>();
     private IReadOnlyList<AssetItem> _backgroundAssets = Array.Empty<AssetItem>();
 
+    private List<int> _enemyIds = new();
+    private int _enemyIndex = -1;
+    private int _enemyScroll;
+    private int? _activeEnemyId;
+
+    private static readonly string[] EnemyTypeLabels = ["Patrol", "Charger", "Turret"];
+    private bool _enemyTypeDropdownOpen;
+    private int _enemyTypeDropdownScroll;
+    private string _enemyNameBuf = "";
+
     private const int TopBarButtonHeight = 32;
 
     private bool _placingPlayer;
@@ -123,6 +133,10 @@ public sealed class EditorApp : IDisposable
     private PlacedEntity? _selectedEntity;
     private bool _draggingEntity;
     private Vector2 _dragOffset;
+
+    private PlacedEnemy? _selectedEnemy;
+    private bool _draggingEnemy;
+    private Vector2 _enemyDragOffset;
 
     private string? _toastMessage;
     private DateTime _toastUntilUtc;
@@ -313,6 +327,8 @@ public sealed class EditorApp : IDisposable
 
         if (_selectedEntity is not null && _input.IsKeyPressed(Keys.Delete))
             DeleteSelectedEntity();
+        if (_selectedEnemy is not null && _input.IsKeyPressed(Keys.Delete))
+            DeleteSelectedEnemy();
 
         // When the player editor is open, treat it as modal and don't allow canvas interactions.
         if (!_playerEditorOpen)
@@ -672,17 +688,19 @@ public sealed class EditorApp : IDisposable
         y += 24;
 
         // Allocate list heights based on remaining space (player section already consumed some of the panel).
-        // This prevents the tiles/objects lists from overflowing past the bottom of the left panel.
+        // This prevents the tiles/objects/enemies lists from overflowing past the bottom of the left panel.
         var availableForLists = rect.Bottom - y - pad;
-        var reservedBetweenLists = pad + 24; // padding + "Objects" label height
-        var tilesHeight = Math.Max(60, (availableForLists - reservedBetweenLists) / 2);
-        var tilesRect = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, tilesHeight);
+        var reservedBetweenLists = (pad + 24) * 2; // padding + label height for 2 additional sections
+        var listHeight = Math.Max(60, (availableForLists - reservedBetweenLists) / 3);
+        var tilesRect = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, listHeight);
         var tileNames = _tileAssets.Select(a => a.RelativeTexturePath).ToList();
         var newIndex = Widgets.ListBox(sb, ui, tilesRect, tileNames, _tileAssetIndex, scroll: ref _tileScroll, itemHeight: 22);
         if (newIndex != _tileAssetIndex)
         {
             _tileAssetIndex = newIndex;
             _objectAssetIndex = -1;
+            _enemyIndex = -1;
+            _activeEnemyId = null;
             _blankObjectBrushActive = false;
             _placingPlayer = false;
             _activeBrush = (_tileAssetIndex >= 0 && _tileAssetIndex < _tileAssets.Count) ? _tileAssets[_tileAssetIndex] : null;
@@ -692,7 +710,7 @@ public sealed class EditorApp : IDisposable
         Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), "Objects");
         y += 24;
 
-        var objectsRect = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, rect.Bottom - y - pad);
+        var objectsRect = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, listHeight);
         var objNames = new List<string>(capacity: _objectAssets.Count + 1) { "Object/Blank" };
         objNames.AddRange(_objectAssets.Select(a => a.RelativeTexturePath));
         newIndex = Widgets.ListBox(sb, ui, objectsRect, objNames, _objectAssetIndex, scroll: ref _objectScroll, itemHeight: 22);
@@ -700,6 +718,8 @@ public sealed class EditorApp : IDisposable
         {
             _objectAssetIndex = newIndex;
             _tileAssetIndex = -1;
+            _enemyIndex = -1;
+            _activeEnemyId = null;
             _placingPlayer = false;
 
             // Index 0 is the synthetic "Blank" entry.
@@ -714,6 +734,24 @@ public sealed class EditorApp : IDisposable
                 var realIndex = _objectAssetIndex - 1;
                 _activeBrush = (realIndex >= 0 && realIndex < _objectAssets.Count) ? _objectAssets[realIndex] : null;
             }
+        }
+
+        y = objectsRect.Bottom + pad;
+        Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), "Enemies");
+        y += 24;
+
+        var enemiesRect = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, rect.Bottom - y - pad);
+        var enemyNames = _enemyIds.Select(id => $"Enemy/{id}").ToList();
+        newIndex = Widgets.ListBox(sb, ui, enemiesRect, enemyNames, _enemyIndex, scroll: ref _enemyScroll, itemHeight: 22);
+        if (newIndex != _enemyIndex)
+        {
+            _enemyIndex = newIndex;
+            _tileAssetIndex = -1;
+            _objectAssetIndex = -1;
+            _blankObjectBrushActive = false;
+            _placingPlayer = false;
+            _activeBrush = null;
+            _activeEnemyId = (_enemyIndex >= 0 && _enemyIndex < _enemyIds.Count) ? _enemyIds[_enemyIndex] : null;
         }
     }
 
@@ -730,7 +768,7 @@ public sealed class EditorApp : IDisposable
         Widgets.Label(sb, ui, new Vector2(x, y), "Inspector");
         y += 28;
 
-        var inspectorEnabled = _selectedEntity is not null || _playerSelected;
+        var inspectorEnabled = _selectedEntity is not null || _selectedEnemy is not null || _playerSelected;
         if (inspectorEnabled)
             SyncInspectorBuffersIfNeeded(ui);
 
@@ -797,6 +835,46 @@ public sealed class EditorApp : IDisposable
 
             var tex = string.IsNullOrWhiteSpace(_selectedEntity.TexturePath) ? "(blank)" : _selectedEntity.TexturePath;
             Widgets.Label(sb, ui, new Vector2(x, y), $"Texture: {tex}", new Color(180, 180, 180));
+            y += 26;
+        }
+        else if (_selectedEnemy is not null)
+        {
+            y = DrawNumberField(sb, ui, x, y, "Pos X", ref _posX, v => SetSelectedEnemyPositionFromInspector(x: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, "Pos Y", ref _posY, v => SetSelectedEnemyPositionFromInspector(yBottomLeft: v), enabled: true);
+
+            y += 8;
+            y = DrawNumberField(sb, ui, x, y, "Col X", ref _colX, v => SetSelectedEnemyColliderFromInspector(x: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, "Col Y", ref _colY, v => SetSelectedEnemyColliderFromInspector(yBottomLeft: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, "Col W", ref _colW, v => SetSelectedEnemyColliderFromInspector(w: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, "Col H", ref _colH, v => SetSelectedEnemyColliderFromInspector(h: v), enabled: true);
+
+            y += 8;
+            Widgets.Label(sb, ui, new Vector2(x, y + 6), "Name");
+            var nameRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
+            Widgets.TextBox(sb, ui, nameRect, ref _enemyNameBuf, out var committed, enabled: true);
+            if (committed)
+                _selectedEnemy.Name = _enemyNameBuf;
+
+            y += 34;
+            Widgets.Label(sb, ui, new Vector2(x, y + 6), "Type");
+            var typeIndex = Array.FindIndex(EnemyTypeLabels, s => string.Equals(s, _selectedEnemy.Type, StringComparison.OrdinalIgnoreCase));
+            if (typeIndex < 0) typeIndex = 0;
+            var typeRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
+            if (Widgets.Dropdown(sb, ui, typeRect, EnemyTypeLabels, ref typeIndex, ref _enemyTypeDropdownOpen, ref _enemyTypeDropdownScroll, maxVisible: 6))
+            {
+                _selectedEnemy.Type = EnemyTypeLabels[typeIndex];
+            }
+
+            y += 34;
+            var bossRect = new Rectangle((int)x, (int)y, rect.Width - pad * 2, 22);
+            var newBoss = Widgets.Checkbox(sb, ui, bossRect, "Boss", _selectedEnemy.IsBoss, enabled: true);
+            if (newBoss != _selectedEnemy.IsBoss)
+            {
+                _selectedEnemy.IsBoss = newBoss;
+            }
+            y += 30;
+
+            Widgets.Label(sb, ui, new Vector2(x, y), $"EnemyId: {_selectedEnemy.EnemyId}", new Color(180, 180, 180));
             y += 26;
         }
         else
@@ -1905,6 +1983,14 @@ public sealed class EditorApp : IDisposable
             if (_showColliders)
                 DrawColliderHandles(sb, ui, rect, _selectedEntity.Collider);
         }
+        else if (_selectedEnemy is not null)
+        {
+            var screenRect = WorldRectToScreen(_selectedEnemy.Collider, rect);
+            ui.Primitives.DrawRect(sb, screenRect, new Color(240, 240, 255), 2);
+
+            if (_showColliders)
+                DrawColliderHandles(sb, ui, rect, _selectedEnemy.Collider);
+        }
         else if (_playerSelected && _level?.Player is not null)
         {
             var screenRect = WorldRectToScreen(GetPlayerWorldRect(_level.Player.Position), rect);
@@ -2177,6 +2263,21 @@ public sealed class EditorApp : IDisposable
             DrawEntity(sb, canvas, t);
         foreach (var o in _level.Objects)
             DrawEntity(sb, canvas, o);
+
+        foreach (var e in _level.Enemies)
+            DrawEnemy(sb, canvas, e);
+    }
+
+    private void DrawEnemy(SpriteBatch sb, Rectangle canvas, PlacedEnemy e)
+    {
+        if (_primitives is null)
+            return;
+
+        var screen = WorldRectToScreen(e.Collider, canvas);
+        var fill = new Color(180, 70, 70, 80);
+        var stroke = new Color(220, 100, 100, 180);
+        _primitives.FillRect(sb, screen, fill);
+        _primitives.DrawRect(sb, screen, stroke, 2);
     }
 
     private void DrawEntity(SpriteBatch sb, Rectangle canvas, PlacedEntity e)
@@ -2429,11 +2530,20 @@ public sealed class EditorApp : IDisposable
             var r = WorldRectToScreen(e.Collider, canvas);
             _primitives.DrawRect(sb, r, col, 2);
         }
+
+        foreach (var e in _level.Enemies)
+        {
+            var r = WorldRectToScreen(e.Collider, canvas);
+            _primitives.DrawRect(sb, r, col, 2);
+        }
     }
 
     private void DrawBrushPreview(SpriteBatch sb, Rectangle canvas)
     {
-        if (_activeBrush is null || _textures is null)
+        if (_activeBrush is null && _activeEnemyId is null)
+            return;
+
+        if (_textures is null && _activeEnemyId is null)
             return;
 
         if (!canvas.Contains(_input.MousePosition))
@@ -2441,6 +2551,21 @@ public sealed class EditorApp : IDisposable
 
         var mouseWorld = _camera.ScreenToWorld(_input.MousePositionVector2(), canvas);
         var pos = Snap(mouseWorld);
+
+        if (_activeEnemyId.HasValue)
+        {
+            if (_primitives is null)
+                return;
+
+            var preview = new Rectangle((int)pos.X, (int)pos.Y, PlayerWidth, PlayerHeight);
+            var screen = WorldRectToScreen(preview, canvas);
+            _primitives.FillRect(sb, screen, new Color(180, 70, 70, 50));
+            _primitives.DrawRect(sb, screen, new Color(220, 100, 100, 140));
+            return;
+        }
+
+        if (_activeBrush is null || _textures is null)
+            return;
 
         var tex = _textures.GetOrLoad(_activeBrush.AbsoluteFilePath);
         var screenPos = _camera.WorldToScreen(pos, canvas);
@@ -2640,6 +2765,33 @@ public sealed class EditorApp : IDisposable
             }
         }
 
+        if (_selectedEnemy is not null && _showColliders)
+        {
+            var handle = HitTestHandle(_selectedEnemy.Collider, canvas, _input.MousePosition);
+            if (_activeHandle == ColliderHandle.None && _input.LeftPressed && handle != ColliderHandle.None)
+            {
+                _activeHandle = handle;
+                _handleStartCollider = _selectedEnemy.Collider;
+                _handleStartMouseWorld = mouseWorld;
+                _draggingEnemy = false;
+                return;
+            }
+
+            if (_activeHandle != ColliderHandle.None)
+            {
+                if (!_input.LeftDown)
+                {
+                    _activeHandle = ColliderHandle.None;
+                }
+                else
+                {
+                    ApplyEnemyHandleDrag(mouseWorld);
+                }
+
+                return;
+            }
+        }
+
         // Entity dragging
         if (_selectedEntity is not null)
         {
@@ -2676,6 +2828,48 @@ public sealed class EditorApp : IDisposable
                         _selectedEntity.Collider.Y + (int)delta.Y,
                         _selectedEntity.Collider.Width,
                         _selectedEntity.Collider.Height);
+                }
+
+                return;
+            }
+        }
+
+        // Enemy dragging
+        if (_selectedEnemy is not null)
+        {
+            if (_input.LeftPressed)
+            {
+                var hit = HitTestEnemy(mouseWorld);
+                if (ReferenceEquals(hit, _selectedEnemy))
+                {
+                    _draggingEnemy = true;
+                    _enemyDragOffset = mouseWorld - _selectedEnemy.Position;
+                    return;
+                }
+            }
+
+            if (_draggingEnemy)
+            {
+                if (!_input.LeftDown)
+                {
+                    _draggingEnemy = false;
+                }
+                else
+                {
+                    var newPos = Snap(mouseWorld - _enemyDragOffset);
+
+                    var bounds = GetLevelWorldBounds();
+                    newPos = new Vector2(
+                        Math.Clamp(newPos.X, bounds.Left, Math.Max(bounds.Left, bounds.Right - _selectedEnemy.Collider.Width)),
+                        Math.Clamp(newPos.Y, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - _selectedEnemy.Collider.Height)));
+
+                    var delta = newPos - _selectedEnemy.Position;
+                    _selectedEnemy.Position = newPos;
+                    _selectedEnemy.Collider = new Rectangle(
+                        _selectedEnemy.Collider.X + (int)delta.X,
+                        _selectedEnemy.Collider.Y + (int)delta.Y,
+                        _selectedEnemy.Collider.Width,
+                        _selectedEnemy.Collider.Height);
                 }
 
                 return;
@@ -2719,6 +2913,13 @@ public sealed class EditorApp : IDisposable
                 return;
             }
 
+            var hitEnemy = HitTestEnemy(mouseWorld);
+            if (hitEnemy is not null)
+            {
+                SelectEnemy(hitEnemy);
+                return;
+            }
+
             var hit = HitTestEntity(mouseWorld);
             if (hit is not null)
             {
@@ -2726,13 +2927,18 @@ public sealed class EditorApp : IDisposable
                 return;
             }
 
-            if (_activeBrush is not null || _blankObjectBrushActive)
+            if (_activeEnemyId.HasValue)
+            {
+                PlaceEnemy(mouseWorld, _activeEnemyId.Value);
+            }
+            else if (_activeBrush is not null || _blankObjectBrushActive)
             {
                 PlaceEntity(mouseWorld);
             }
             else
             {
                 _selectedEntity = null;
+                _selectedEnemy = null;
                 _playerSelected = false;
             }
         }
@@ -2745,12 +2951,20 @@ public sealed class EditorApp : IDisposable
                 return;
             }
 
+            var hitEnemy = HitTestEnemy(mouseWorld);
+            if (hitEnemy is not null)
+            {
+                SelectEnemy(hitEnemy);
+                return;
+            }
+
             var hit = HitTestEntity(mouseWorld);
             if (hit is not null)
                 SelectEntity(hit);
             else
             {
                 _selectedEntity = null;
+                _selectedEnemy = null;
                 _playerSelected = false;
             }
         }
@@ -2773,8 +2987,10 @@ public sealed class EditorApp : IDisposable
     private void SelectPlayer()
     {
         _selectedEntity = null;
+        _selectedEnemy = null;
         _activeHandle = ColliderHandle.None;
         _draggingEntity = false;
+        _draggingEnemy = false;
         _playerSelected = true;
         _draggingPlayer = false;
     }
@@ -2821,7 +3037,70 @@ public sealed class EditorApp : IDisposable
         _level.Player.Position = pos;
         _playerSelected = true;
         _selectedEntity = null;
+        _selectedEnemy = null;
         _draggingPlayer = false;
+    }
+
+    private void ApplyEnemyHandleDrag(Vector2 mouseWorld)
+    {
+        if (_selectedEnemy is null)
+            return;
+
+        var start = _handleStartCollider;
+        var dx = (int)MathF.Round(mouseWorld.X - _handleStartMouseWorld.X);
+        var dy = (int)MathF.Round(mouseWorld.Y - _handleStartMouseWorld.Y);
+
+        var x = start.X;
+        var y = start.Y;
+        var w = start.Width;
+        var h = start.Height;
+
+        switch (_activeHandle)
+        {
+            case ColliderHandle.TopLeft:
+                x = start.X + dx;
+                y = start.Y + dy;
+                w = start.Width - dx;
+                h = start.Height - dy;
+                break;
+            case ColliderHandle.TopRight:
+                y = start.Y + dy;
+                w = start.Width + dx;
+                h = start.Height - dy;
+                break;
+            case ColliderHandle.BottomLeft:
+                x = start.X + dx;
+                w = start.Width - dx;
+                h = start.Height + dy;
+                break;
+            case ColliderHandle.BottomRight:
+                w = start.Width + dx;
+                h = start.Height + dy;
+                break;
+        }
+
+        w = Math.Max(1, w);
+        h = Math.Max(1, h);
+        _selectedEnemy.Collider = new Rectangle(x, y, w, h);
+        _selectedEnemy.Position = new Vector2(x, y);
+    }
+
+    private void PlaceEnemy(Vector2 mouseWorld, int enemyId)
+    {
+        if (_level is null)
+            return;
+
+        var pos = Snap(mouseWorld);
+
+        var bounds = GetLevelWorldBounds();
+        pos = new Vector2(
+            Math.Clamp(pos.X, bounds.Left, Math.Max(bounds.Left, bounds.Right - PlayerWidth)),
+            Math.Clamp(pos.Y, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - PlayerHeight)));
+
+        var collider = new Rectangle((int)pos.X, (int)pos.Y, PlayerWidth, PlayerHeight);
+        var enemy = new PlacedEnemy(enemyId, name: string.Empty, type: "Patrol", isBoss: false, position: pos, collider: collider);
+        _level.Enemies.Add(enemy);
+        SelectEnemy(enemy);
     }
 
     private void ApplyHandleDrag(Vector2 mouseWorld)
@@ -2938,6 +3217,21 @@ public sealed class EditorApp : IDisposable
         return null;
     }
 
+    private PlacedEnemy? HitTestEnemy(Vector2 mouseWorld)
+    {
+        if (_level is null)
+            return null;
+
+        var p = new Point((int)MathF.Floor(mouseWorld.X), (int)MathF.Floor(mouseWorld.Y));
+        for (var i = _level.Enemies.Count - 1; i >= 0; i--)
+        {
+            if (_level.Enemies[i].Collider.Contains(p))
+                return _level.Enemies[i];
+        }
+
+        return null;
+    }
+
     private ColliderHandle HitTestHandle(Rectangle colliderWorld, Rectangle canvas, Point mouseScreen)
     {
         var r = WorldRectToScreen(colliderWorld, canvas);
@@ -2970,12 +3264,36 @@ public sealed class EditorApp : IDisposable
         _placingPlayer = false;
         _draggingPlayer = false;
 
+        _selectedEnemy = null;
+        _draggingEnemy = false;
+
         _posX = entity.Position.X.ToString("0.##");
         _posY = entity.Position.Y.ToString("0.##");
         _colX = entity.Collider.X.ToString();
         _colY = entity.Collider.Y.ToString();
         _colW = entity.Collider.Width.ToString();
         _colH = entity.Collider.Height.ToString();
+    }
+
+    private void SelectEnemy(PlacedEnemy enemy)
+    {
+        _selectedEnemy = enemy;
+        _draggingEnemy = false;
+        _activeHandle = ColliderHandle.None;
+        _playerSelected = false;
+        _placingPlayer = false;
+        _draggingPlayer = false;
+
+        _selectedEntity = null;
+        _draggingEntity = false;
+
+        _posX = enemy.Position.X.ToString("0.##");
+        _posY = enemy.Position.Y.ToString("0.##");
+        _colX = enemy.Collider.X.ToString();
+        _colY = enemy.Collider.Y.ToString();
+        _colW = enemy.Collider.Width.ToString();
+        _colH = enemy.Collider.Height.ToString();
+        _enemyNameBuf = enemy.Name;
     }
 
     private void DeleteSelectedEntity()
@@ -2989,6 +3307,15 @@ public sealed class EditorApp : IDisposable
             _level.Objects.Remove(obj);
 
         _selectedEntity = null;
+    }
+
+    private void DeleteSelectedEnemy()
+    {
+        if (_level is null || _selectedEnemy is null)
+            return;
+
+        _level.Enemies.Remove(_selectedEnemy);
+        _selectedEnemy = null;
     }
 
     private void Save()
@@ -3046,11 +3373,13 @@ public sealed class EditorApp : IDisposable
             return;
 
         _selectedEntity = null;
+        _selectedEnemy = null;
         _activeHandle = ColliderHandle.None;
         _draggingEntity = false;
         _playerSelected = false;
         _placingPlayer = false;
         _draggingPlayer = false;
+        _draggingEnemy = false;
 
         var levelKey = _levelKeys[Math.Clamp(_selectedLevelIndex, 0, _levelKeys.Count - 1)];
         var jsonPath = _paths.GetLevelJsonPath(levelKey);
@@ -3077,9 +3406,42 @@ public sealed class EditorApp : IDisposable
 
         _tileAssetIndex = -1;
         _objectAssetIndex = -1;
+        _enemyIndex = -1;
         _activeBrush = null;
+        _activeEnemyId = null;
+
+        RefreshEnemyCatalog();
 
         _camera.Position = Vector2.Zero;
+    }
+
+    private void RefreshEnemyCatalog()
+    {
+        _enemyIds.Clear();
+
+        var enemiesRoot = Path.Combine(_paths.ContentRoot, "Enemies");
+        if (!Directory.Exists(enemiesRoot))
+        {
+            return;
+        }
+
+        try
+        {
+            foreach (var dir in Directory.EnumerateDirectories(enemiesRoot))
+            {
+                var name = Path.GetFileName(dir);
+                if (int.TryParse(name, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) && id > 0)
+                {
+                    _enemyIds.Add(id);
+                }
+            }
+        }
+        catch
+        {
+            // ignore
+        }
+
+        _enemyIds.Sort();
     }
 
     private void RecreateServicesForPaths()
@@ -3301,7 +3663,7 @@ public sealed class EditorApp : IDisposable
 
     private void SyncInspectorBuffersIfNeeded(UiContext ui)
     {
-        if (_selectedEntity is null && !(_playerSelected && _level?.Player is not null))
+        if (_selectedEntity is null && _selectedEnemy is null && !(_playerSelected && _level?.Player is not null))
             return;
 
         // If a textbox is focused we avoid overwriting its text mid-edit.
@@ -3319,12 +3681,75 @@ public sealed class EditorApp : IDisposable
             return;
         }
 
+        if (_selectedEnemy is not null)
+        {
+            _posX = _selectedEnemy.Position.X.ToString("0.##");
+            _posY = WorldYToBottomLeft(_selectedEnemy.Position.Y).ToString("0.##");
+            _colX = _selectedEnemy.Collider.X.ToString();
+            _colY = WorldYToBottomLeft(_selectedEnemy.Collider.Y).ToString("0.##");
+            _colW = _selectedEnemy.Collider.Width.ToString();
+            _colH = _selectedEnemy.Collider.Height.ToString();
+            _enemyNameBuf = _selectedEnemy.Name;
+            return;
+        }
+
         _posX = _selectedEntity!.Position.X.ToString("0.##");
         _posY = WorldYToBottomLeft(_selectedEntity!.Position.Y).ToString("0.##");
         _colX = _selectedEntity!.Collider.X.ToString();
         _colY = WorldYToBottomLeft(_selectedEntity!.Collider.Y).ToString("0.##");
         _colW = _selectedEntity!.Collider.Width.ToString();
         _colH = _selectedEntity!.Collider.Height.ToString();
+    }
+
+    private void SetSelectedEnemyPositionFromInspector(float? x = null, float? yBottomLeft = null)
+    {
+        if (_selectedEnemy is null)
+            return;
+
+        var bounds = GetLevelWorldBounds();
+        var collider = _selectedEnemy.Collider;
+
+        var desiredX = x ?? _selectedEnemy.Position.X;
+        var desiredY = _selectedEnemy.Position.Y;
+
+        if (yBottomLeft.HasValue)
+            desiredY = BottomLeftYToWorld(yBottomLeft.Value);
+
+        desiredX = Math.Clamp(desiredX, bounds.Left, Math.Max(bounds.Left, bounds.Right - collider.Width));
+        desiredY = Math.Clamp(desiredY, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - collider.Height));
+
+        var newPos = new Vector2(desiredX, desiredY);
+        var delta = newPos - _selectedEnemy.Position;
+
+        _selectedEnemy.Position = newPos;
+        _selectedEnemy.Collider = new Rectangle(
+            _selectedEnemy.Collider.X + (int)MathF.Round(delta.X),
+            _selectedEnemy.Collider.Y + (int)MathF.Round(delta.Y),
+            _selectedEnemy.Collider.Width,
+            _selectedEnemy.Collider.Height);
+    }
+
+    private void SetSelectedEnemyColliderFromInspector(float? x = null, float? yBottomLeft = null, float? w = null, float? h = null)
+    {
+        if (_selectedEnemy is null)
+            return;
+
+        var bounds = GetLevelWorldBounds();
+        var c = _selectedEnemy.Collider;
+
+        var newW = w.HasValue ? Math.Max(1, (int)MathF.Round(w.Value)) : c.Width;
+        var newH = h.HasValue ? Math.Max(1, (int)MathF.Round(h.Value)) : c.Height;
+
+        var newX = x.HasValue ? (int)MathF.Round(x.Value) : c.X;
+        var newY = c.Y;
+        if (yBottomLeft.HasValue)
+            newY = (int)MathF.Round(BottomLeftYToWorld(yBottomLeft.Value));
+
+        newX = Math.Clamp(newX, bounds.Left, Math.Max(bounds.Left, bounds.Right - newW));
+        newY = Math.Clamp(newY, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - newH));
+
+        _selectedEnemy.Collider = new Rectangle(newX, newY, newW, newH);
+        _selectedEnemy.Position = new Vector2(newX, newY);
     }
 
     private void SetPlayerPositionFromInspector(float? x = null, float? yBottomLeft = null)

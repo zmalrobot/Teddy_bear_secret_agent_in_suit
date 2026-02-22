@@ -35,6 +35,13 @@ public sealed class LevelConfig
     /// </summary>
     public LevelPlayerConfig? Player { get; set; }
 
+    /// <summary>
+    /// Editor-authored enemy placements.
+    /// EnemyId maps to Content/Enemies/&lt;id&gt;.
+    /// Position is authored in pixel-art units (same coordinate space as Tiles/Objects).
+    /// </summary>
+    public List<PlacedEnemyConfig> Enemies { get; set; } = new();
+
     // NOTE: The name is intentionally spelled to match the requested JSON schema.
     [JsonIgnore]
     public bool LevelAvaiable { get; set; } = false;
@@ -64,6 +71,16 @@ public sealed class PlacedEntityConfig
     // New interaction system authored by LevelEditor.
     public string Interaction { get; set; } = "None";
     public string WeaponToUnlock { get; set; } = string.Empty;
+}
+
+public sealed class PlacedEnemyConfig
+{
+    public int EnemyId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Type { get; set; } = "Patrol";
+    public bool IsBoss { get; set; }
+
+    public LevelPositionConfig Position { get; set; } = new();
 }
 
 public sealed class LevelPositionConfig

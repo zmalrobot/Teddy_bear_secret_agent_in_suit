@@ -39,6 +39,10 @@ public abstract class Enemy : Entity
 
     public event Action<Bullet>? BulletFired;
 
+    public bool IsBoss { get; set; }
+
+    public string DisplayName { get; set; } = string.Empty;
+
     public bool IsDying => _isDying;
 
     public float FloorY { get; set; } = 680f;

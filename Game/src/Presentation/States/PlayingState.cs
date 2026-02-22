@@ -174,7 +174,8 @@ public sealed class PlayingState : IGameState
         _world.EnemyDamaged += OnEnemyDamaged;
         _world.PlayerDamaged += OnPlayerDamaged;
         _world.PowerUpApplied += OnPowerUpApplied;
-        _world.LoadLevel(_player, staticColliders: _levelSolidColliders);
+        var bootstrapEnemies = BuildBootstrapEnemies(_level);
+        _world.LoadLevel(_player, bootstrapEnemies: bootstrapEnemies, staticColliders: _levelSolidColliders);
 
         _context.Camera.ClampToWorldBounds(_levelWorldBounds);
 
@@ -385,6 +386,7 @@ public sealed class PlayingState : IGameState
         DrawLevelPlacedTiles(spriteBatch);
         DrawLevelPlacedObjects(spriteBatch);
         _world.Draw(spriteBatch);
+        DrawBossNames(spriteBatch);
         spriteBatch.End();
 
         if (_hud != null)
@@ -415,6 +417,64 @@ public sealed class PlayingState : IGameState
             }
 
             spriteBatch.End();
+        }
+    }
+
+    private List<Enemy> BuildBootstrapEnemies(LevelConfig? level)
+    {
+        var enemies = new List<Enemy>();
+
+        if (level?.Enemies == null || level.Enemies.Count == 0 || _enemyFactory == null)
+        {
+            return enemies;
+        }
+
+        foreach (var cfg in level.Enemies)
+        {
+            if (cfg == null || cfg.EnemyId <= 0)
+            {
+                continue;
+            }
+
+            // Level is authored in pixel-art units; runtime uses scaled pixels.
+            var worldPos = new Vector2(cfg.Position.X, cfg.Position.Y) * WorldRenderScale;
+            var enemy = _enemyFactory.Create(cfg.EnemyId, worldPos, cfg.Type, cfg.Name, cfg.IsBoss);
+            enemies.Add(enemy);
+        }
+
+        return enemies;
+    }
+
+    private void DrawBossNames(SpriteBatch spriteBatch)
+    {
+        if (_world == null || _hudFont == null)
+        {
+            return;
+        }
+
+        var scale = Math.Max(1, (int)(2 * WorldRenderScale));
+        var yOffset = 8f * WorldRenderScale;
+        var shadowOffset = new Vector2(2f * WorldRenderScale, 2f * WorldRenderScale);
+
+        foreach (var enemy in _world.Enemies)
+        {
+            if (enemy == null || !enemy.IsActive || !enemy.IsBoss)
+            {
+                continue;
+            }
+
+            var name = enemy.DisplayName ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                continue;
+            }
+
+            var box = enemy.BoundingBox;
+            var size = _hudFont.MeasureString(name, scale);
+            var pos = new Vector2(box.Center.X - size.X / 2f, box.Top - size.Y - yOffset);
+
+            _hudFont.DrawString(spriteBatch, name, pos + shadowOffset, Color.Black, scale);
+            _hudFont.DrawString(spriteBatch, name, pos, Color.White, scale);
         }
     }
 
@@ -570,6 +630,24 @@ public sealed class PlayingState : IGameState
         // Keep fallback enemy visuals consistent with the player sprite dimensions (32x64).
         var fallbackTexture = CreateSolidTexture(Color.DarkRed, 32, 64);
         _enemyFallbackVisual = new EnemyVisualDefinition(fallbackTexture, new List<EnemyClipDefinition>());
+
+        // Build visuals for enemy IDs referenced by the level.
+        if (_level?.Enemies != null && _level.Enemies.Count > 0)
+        {
+            var ids = _level.Enemies
+                .Select(e => e?.EnemyId ?? 0)
+                .Where(id => id > 0)
+                .Distinct()
+                .ToArray();
+
+            foreach (var id in ids)
+            {
+                if (EnemyVisualBuilder.TryBuild(_context.GraphicsDevice, id, out var visual) && visual != null)
+                {
+                    _enemyVisuals[id] = visual;
+                }
+            }
+        }
         _powerUpTexture = CreateSolidTexture(Color.LightGreen, 16, 16);
 
         // Bullet sheet exists; we still use small textures for bullets.
