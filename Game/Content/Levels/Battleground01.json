@@ -10,16 +10,6 @@
     },
     "Movement": "Idle"
   },
-  "EnemiesToKill": [
-    {
-      "EnemyId": 1,
-      "Count": 12
-    },
-    {
-      "EnemyId": 2,
-      "Count": 8
-    }
-  ],
   "Tiles": [
     {
       "TexturePath": "Tiles/IndustrialTile_02",

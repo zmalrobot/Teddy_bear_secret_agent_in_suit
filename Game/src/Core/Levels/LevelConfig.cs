@@ -19,12 +19,6 @@ public sealed class LevelConfig
     public string LevelMusic { get; set; } = string.Empty;
 
     /// <summary>
-    /// Per-level enemy requirements. Each entry points at a folder under Content/Enemies (e.g. 1..6)
-    /// and a count of how many must be defeated to complete the level.
-    /// </summary>
-    public List<LevelEnemyRequirement> EnemiesToKill { get; set; } = new();
-
-    /// <summary>
     /// Editor-authored environment tiles. TexturePath is relative to the level folder under Content/Backgrounds,
     /// e.g. "Tiles/Grass01".
     /// </summary>
@@ -58,12 +52,6 @@ public sealed class LevelPlayerConfig
 
     // Optional; runtime defaults to idle state.
     public string Movement { get; set; } = "Idle";
-}
-
-public sealed class LevelEnemyRequirement
-{
-    public int EnemyId { get; set; }
-    public int Count { get; set; }
 }
 
 public sealed class PlacedEntityConfig

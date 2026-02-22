@@ -80,8 +80,6 @@ public sealed class PlayingState : IGameState
     private Player? _player;
     private int _score;
     private int _lives;
-    private int _enemiesKilled;
-    private int _enemiesRequired;
     private bool _isGameOver;
     private Vector2 _spawnPoint;
     private ParallaxBackground? _background;
@@ -107,14 +105,11 @@ public sealed class PlayingState : IGameState
         // Lives are shared across all levels and persisted.
         _lives = Math.Clamp(PlayerProgressCatalog.Current.Lives, 0, 99);
         _isGameOver = false;
-        _enemiesKilled = 0;
-        _enemiesRequired = GetEnemyKillRequirement(_level);
 
         StructuredLog.Info("Gameplay", nameof(PlayingState), nameof(OnEnter), "Level start", new
         {
             levelOrder = _level?.LevelOrder,
             levelName = _level?.LevelName,
-            enemiesRequired = _enemiesRequired,
             lives = _lives
         });
 
@@ -152,7 +147,7 @@ public sealed class PlayingState : IGameState
         _enemyFactory = new EnemyFactory(() => _player.Position, _bulletFactory, _enemyVisuals, _enemyFallbackVisual!);
         _enemyFactory.DefaultFloorY = floorY;
         var waveManager = new WaveManager(_enemyFactory);
-        waveManager.LoadWaves(CreateWavesFromLevelConfig(_level));
+        waveManager.LoadWaves(Array.Empty<WaveDefinition>());
 
         _hitPause = new HitPauseController();
         _world = new GameWorld(_context.CollisionSystem, _context.AnimationSystem, waveManager, _powerUpSystem, _particleSystem, _hitPause);
@@ -200,8 +195,7 @@ public sealed class PlayingState : IGameState
             levelName = _level?.LevelName,
             score = _score,
             lives = _lives,
-            enemiesKilled = _enemiesKilled,
-            enemiesRequired = _enemiesRequired
+            enemiesKilled = _world?.ActiveEnemyCount
         }, _player?.Id.ToString());
 
         // Reset zoom so other states (menus) behave normally.
@@ -258,8 +252,7 @@ public sealed class PlayingState : IGameState
                 dtMs = gameTime.ElapsedGameTime.TotalMilliseconds,
                 score = _score,
                 lives = _lives,
-                enemiesKilled = _enemiesKilled,
-                enemiesRequired = _enemiesRequired
+                activeEnemies = _world.ActiveEnemyCount
             }, _world.Player.Id.ToString());
         }
 
@@ -386,14 +379,7 @@ public sealed class PlayingState : IGameState
 
             var pauseHint = _context.Localization.T("hud.pauseHint");
 
-            var progressPercent = 0;
-            if (_enemiesRequired > 0)
-            {
-                var ratio = _enemiesKilled / (float)_enemiesRequired;
-                progressPercent = (int)MathHelper.Clamp(ratio * 100f, 0f, 100f);
-            }
-
-            _hud.Draw(spriteBatch, _world.Player, _lives, levelName, progressPercent, pauseHint);
+            _hud.Draw(spriteBatch, _world.Player, _lives, levelName, 0, pauseHint);
 
             if (_context.Settings.ShowFps && _hudFont != null)
             {
@@ -480,19 +466,8 @@ public sealed class PlayingState : IGameState
 
         StructuredLog.Info("Gameplay", nameof(PlayingState), nameof(OnEnemyDefeated), "Enemy defeated event", new
         {
-            position = new { x = position.X, y = position.Y },
-            enemiesKilled = _enemiesKilled,
-            enemiesRequired = _enemiesRequired
+            position = new { x = position.X, y = position.Y }
         }, _player?.Id.ToString());
-
-        if (_enemiesRequired > 0)
-        {
-            _enemiesKilled = Math.Min(_enemiesKilled + 1, _enemiesRequired);
-            if (_enemiesKilled >= _enemiesRequired)
-            {
-                CompleteLevel();
-            }
-        }
     }
 
     private void OnEnemyDamaged(Vector2 position)
@@ -574,7 +549,6 @@ public sealed class PlayingState : IGameState
         // Keep fallback enemy visuals consistent with the player sprite dimensions (32x64).
         var fallbackTexture = CreateSolidTexture(Color.DarkRed, 32, 64);
         _enemyFallbackVisual = new EnemyVisualDefinition(fallbackTexture, new List<EnemyClipDefinition>());
-        LoadEnemyVisualsForLevel(_level);
         _powerUpTexture = CreateSolidTexture(Color.LightGreen, 16, 16);
 
         // Bullet sheet exists; we still use small textures for bullets.
@@ -967,28 +941,6 @@ public sealed class PlayingState : IGameState
         }
     }
 
-    private void LoadEnemyVisualsForLevel(LevelConfig? level)
-    {
-        var ids = GetEnemyIds(level);
-        if (ids.Count == 0)
-        {
-            ids.Add(1);
-        }
-
-        foreach (var enemyId in ids)
-        {
-            if (_enemyVisuals.ContainsKey(enemyId))
-            {
-                continue;
-            }
-
-            if (EnemyVisualBuilder.TryBuild(_context.GraphicsDevice, enemyId, out var visual) && visual != null)
-            {
-                _enemyVisuals[enemyId] = visual;
-            }
-        }
-    }
-
     private void DisposeEnemyVisuals()
     {
         foreach (var kvp in _enemyVisuals)
@@ -1073,159 +1025,6 @@ public sealed class PlayingState : IGameState
         return texture;
     }
 
-    private IEnumerable<WaveDefinition> CreateWavesFromLevelConfig(LevelConfig? level)
-    {
-        // Convert the JSON requirements into deterministic waves until all required enemies are spawned.
-        // If JSON is missing/invalid, default to a small set.
-        var remaining = BuildRemainingCounts(level);
-        if (remaining.Count == 0)
-        {
-            remaining[1] = 10;
-        }
-
-        var y = _floorSurfaceY - GridSize * WorldRenderScale;
-        var spawnPoints = new[]
-        {
-            new Vector2(520f, y),
-            new Vector2(720f, y),
-            new Vector2(820f, y),
-            new Vector2(400f, y),
-            new Vector2(900f, y),
-            new Vector2(650f, y)
-        };
-
-        var pointIndex = 0;
-        const int spawnsPerWave = 3;
-        const float delayAfterWave = 3.5f;
-
-        while (TotalRemaining(remaining) > 0)
-        {
-            var spawns = new List<EnemySpawn>(spawnsPerWave);
-            for (var i = 0; i < spawnsPerWave && TotalRemaining(remaining) > 0; i++)
-            {
-                var enemyId = PickNextEnemyId(remaining);
-                if (enemyId <= 0)
-                {
-                    break;
-                }
-
-                remaining[enemyId]--;
-                var pos = spawnPoints[pointIndex % spawnPoints.Length];
-                pointIndex++;
-                spawns.Add(new EnemySpawn(enemyId, pos));
-            }
-
-            if (spawns.Count > 0)
-            {
-                yield return new WaveDefinition(delayAfterWave, spawns);
-            }
-        }
-    }
-
-    private static Dictionary<int, int> BuildRemainingCounts(LevelConfig? level)
-    {
-        var result = new Dictionary<int, int>();
-        if (level?.EnemiesToKill == null)
-        {
-            return result;
-        }
-
-        foreach (var req in level.EnemiesToKill)
-        {
-            if (req == null)
-            {
-                continue;
-            }
-
-            if (req.EnemyId <= 0 || req.Count <= 0)
-            {
-                continue;
-            }
-
-            if (result.TryGetValue(req.EnemyId, out var existing))
-            {
-                result[req.EnemyId] = existing + req.Count;
-            }
-            else
-            {
-                result[req.EnemyId] = req.Count;
-            }
-        }
-
-        return result;
-    }
-
-    private static int TotalRemaining(Dictionary<int, int> remaining)
-    {
-        var total = 0;
-        foreach (var kvp in remaining)
-        {
-            if (kvp.Value > 0)
-            {
-                total += kvp.Value;
-            }
-        }
-
-        return total;
-    }
-
-    private static int PickNextEnemyId(Dictionary<int, int> remaining)
-    {
-        // Deterministic pick: first id with remaining > 0 in sorted order.
-        foreach (var id in remaining.Keys.OrderBy(k => k))
-        {
-            if (remaining[id] > 0)
-            {
-                return id;
-            }
-        }
-
-        return -1;
-    }
-
-    private static int GetEnemyKillRequirement(LevelConfig? level)
-    {
-        if (level?.EnemiesToKill == null || level.EnemiesToKill.Count == 0)
-        {
-            return 0;
-        }
-
-        var total = 0;
-        foreach (var req in level.EnemiesToKill)
-        {
-            if (req == null)
-            {
-                continue;
-            }
-
-            if (req.Count > 0)
-            {
-                total += req.Count;
-            }
-        }
-
-        return Math.Max(0, total);
-    }
-
-    private static HashSet<int> GetEnemyIds(LevelConfig? level)
-    {
-        var ids = new HashSet<int>();
-        if (level?.EnemiesToKill == null)
-        {
-            return ids;
-        }
-
-        foreach (var req in level.EnemiesToKill)
-        {
-            if (req != null && req.EnemyId > 0)
-            {
-                ids.Add(req.EnemyId);
-            }
-        }
-
-        return ids;
-    }
-
     private void CompleteLevel()
     {
         if (_world == null)
@@ -1239,8 +1038,7 @@ public sealed class PlayingState : IGameState
             levelName = _level?.LevelName,
             score = _score,
             lives = _lives,
-            enemiesKilled = _enemiesKilled,
-            enemiesRequired = _enemiesRequired
+            enemiesKilled = _world.ActiveEnemyCount
         }, _world.Player.Id.ToString());
 
         // Unlock the next level (if any) and set it as the new current "Continue" target.

@@ -2,10 +2,5 @@
   "LevelOrder": 3,
   "LevelName": "Battleground 03",
   "LevelBackground": "Backgrounds/Battleground03/Background",
-  "LevelMusic": "Music/Battleground03.wav",
-  "EnemiesToKill": [
-    { "EnemyId": 2, "Count": 10 },
-    { "EnemyId": 3, "Count": 10 },
-    { "EnemyId": 5, "Count": 6 }
-  ]
+  "LevelMusic": "Music/Battleground03.wav"
 }

@@ -10,8 +10,6 @@ public sealed class LevelFileDto
     [JsonPropertyName("LevelMusic")] public string LevelMusic { get; set; } = string.Empty;
 
     [JsonPropertyName("Player")] public PlayerDto? Player { get; set; }
-
-    [JsonPropertyName("EnemiesToKill")] public List<EnemyToKillDto> EnemiesToKill { get; set; } = new();
     [JsonPropertyName("Tiles")] public List<PlacedEntityDto> Tiles { get; set; } = new();
     [JsonPropertyName("Objects")] public List<PlacedEntityDto> Objects { get; set; } = new();
 }
@@ -20,12 +18,6 @@ public sealed class PlayerDto
 {
     [JsonPropertyName("Position")] public PositionDto Position { get; set; } = new();
     [JsonPropertyName("Movement")] public string Movement { get; set; } = "Idle";
-}
-
-public sealed class EnemyToKillDto
-{
-    [JsonPropertyName("EnemyId")] public int EnemyId { get; set; }
-    [JsonPropertyName("Count")] public int Count { get; set; }
 }
 
 public sealed class PlacedEntityDto

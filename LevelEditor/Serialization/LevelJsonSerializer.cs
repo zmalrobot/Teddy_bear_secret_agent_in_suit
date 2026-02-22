@@ -37,12 +37,6 @@ public sealed class LevelJsonSerializer
             };
         }
 
-        if (dto.EnemiesToKill is not null)
-        {
-            foreach (var enemy in dto.EnemiesToKill)
-                model.EnemiesToKill.Add(new EnemyToKill(enemy.EnemyId, enemy.Count));
-        }
-
         if (dto.Tiles is not null)
         {
             foreach (var e in dto.Tiles)
@@ -73,7 +67,6 @@ public sealed class LevelJsonSerializer
                     Position = new PositionDto { X = level.Player.Position.X, Y = level.Player.Position.Y },
                     Movement = string.IsNullOrWhiteSpace(level.Player.Movement) ? "Idle" : level.Player.Movement
                 },
-            EnemiesToKill = level.EnemiesToKill.Select(e => new EnemyToKillDto { EnemyId = e.EnemyId, Count = e.Count }).ToList(),
             Tiles = level.Tiles.Select(ToDto).ToList(),
             Objects = level.Objects.Select(ToDto).ToList(),
         };
