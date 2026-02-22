@@ -5,6 +5,7 @@ using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 using System;
 using System.IO;
+using System.Windows.Forms;
 
 namespace KillTheBrainrot.LevelEditor;
 
@@ -47,8 +48,37 @@ public sealed class LevelEditorGame : Game
     protected override void Initialize()
     {
         base.Initialize();
+        TryPositionWindowOnCursorMonitor();
         BlipBlopClone.Services.Platform.WindowsNativeWindowIcon.TryApplyFromExe(Window);
         _app.Initialize(Window);
+    }
+
+    private void TryPositionWindowOnCursorMonitor()
+    {
+        try
+        {
+            var cursor = Cursor.Position;
+            var screen = Screen.FromPoint(cursor);
+            var area = screen.WorkingArea;
+
+            var width = _graphics.PreferredBackBufferWidth;
+            var height = _graphics.PreferredBackBufferHeight;
+
+            var x = area.Left + (area.Width - width) / 2;
+            var y = area.Top + (area.Height - height) / 2;
+
+            // Clamp within working area.
+            if (x < area.Left) x = area.Left;
+            if (y < area.Top) y = area.Top;
+            if (x > area.Right - 50) x = area.Right - 50;
+            if (y > area.Bottom - 50) y = area.Bottom - 50;
+
+            Window.Position = new Microsoft.Xna.Framework.Point(x, y);
+        }
+        catch
+        {
+            // Ignore and keep default placement.
+        }
     }
 
     protected override void LoadContent()
