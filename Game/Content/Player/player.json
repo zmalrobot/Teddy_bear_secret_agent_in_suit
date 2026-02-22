@@ -64,7 +64,7 @@
     {
       "Name": "Rife",
       "Path": "Player/Gun/BaseRife.png",
-      "FireRate": 2,
+      "FireRate": 0.25,
       "Enabled": true
     }
   ],

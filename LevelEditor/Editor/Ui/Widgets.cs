@@ -278,6 +278,7 @@ public static class Widgets
             Keys.OemPlus => shift ? '+' : '=',
             Keys.OemPeriod => shift ? '>' : '.',
             Keys.OemComma => shift ? '<' : ',',
+            Keys.Decimal => '.',
             Keys.OemQuestion => shift ? '?' : '/',
             Keys.OemSemicolon => shift ? ':' : ';',
             Keys.OemQuotes => shift ? '"' : '\'',
