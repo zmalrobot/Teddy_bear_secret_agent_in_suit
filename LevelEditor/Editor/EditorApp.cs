@@ -61,6 +61,9 @@ public sealed class EditorApp : IDisposable
 
     private readonly Dictionary<string, Texture2D> _playerPreviewStripTextureCache = new(StringComparer.OrdinalIgnoreCase);
 
+    private string? _playerEditorSaveInlineMessage;
+    private DateTime _playerEditorSaveInlineUntilUtc;
+
     private LevelModel? _level;
     private string? _loadedLevelKey;
 
@@ -771,7 +774,26 @@ public sealed class EditorApp : IDisposable
         }
 
         var saveRect = new Rectangle(window.Right - pad - 34 - 92, window.Y + pad - 2, 88, 26);
-        if (Widgets.Button(sb, ui, saveRect, _playerEditorDirty ? "Save*" : "Save", enabled: true))
+
+        var now = DateTime.UtcNow;
+        if (_playerEditorSaveInlineMessage is not null && now >= _playerEditorSaveInlineUntilUtc)
+        {
+            _playerEditorSaveInlineMessage = null;
+        }
+
+        if (_playerEditorSaveInlineMessage is not null)
+        {
+            var textSize = ui.Measure(_playerEditorSaveInlineMessage);
+            var msgX = saveRect.X - 10 - textSize.X;
+            var msgY = saveRect.Y + (saveRect.Height - textSize.Y) / 2f;
+            var msgColor = _playerEditorSaveInlineMessage.Contains("OK", StringComparison.OrdinalIgnoreCase)
+                ? new Color(180, 255, 190)
+                : new Color(255, 200, 200);
+            Widgets.Label(sb, ui, new Vector2(msgX, msgY), _playerEditorSaveInlineMessage, msgColor);
+        }
+
+        var saveEnabled = now >= _playerEditorSaveInlineUntilUtc;
+        if (Widgets.Button(sb, ui, saveRect, _playerEditorDirty ? "Save*" : "Save", enabled: saveEnabled))
         {
             SavePlayerConfigFromEditor();
         }
@@ -811,9 +833,16 @@ public sealed class EditorApp : IDisposable
 
     private void SavePlayerConfigFromEditor()
     {
+        // Show a small inline status next to the Save button for 2 seconds.
+        void SetInlineStatus(string message)
+        {
+            _playerEditorSaveInlineMessage = message;
+            _playerEditorSaveInlineUntilUtc = DateTime.UtcNow.AddSeconds(2);
+        }
+
         if (_playerConfigPath is null)
         {
-            ShowToast("Missing player.json path", new Color(255, 200, 200));
+            SetInlineStatus("Save Failed");
             return;
         }
 
@@ -822,12 +851,12 @@ public sealed class EditorApp : IDisposable
 
         if (!PlayerConfigStore.TrySave(_playerConfigPath, _playerConfig, out var error))
         {
-            ShowToast($"Save failed: {error}", new Color(255, 200, 200));
+            SetInlineStatus("Save Failed");
             return;
         }
 
         _playerEditorDirty = false;
-        ShowToast("Player config saved", new Color(210, 255, 210));
+        SetInlineStatus("Save OK");
     }
 
     private enum PlayerAnim
@@ -1269,15 +1298,36 @@ public sealed class EditorApp : IDisposable
             {
                 if (FilePicker.TryPickPng(_paths.ContentRoot, out var picked) && !string.IsNullOrWhiteSpace(picked))
                 {
-                    if (TryMakePathRelativeToContentRoot(picked, out var rel))
+                    try
                     {
-                        _gunPathBuf = rel;
-                        g.Path = rel;
-                        _playerEditorDirty = true;
+                        var destDir = Path.Combine(_paths.ContentRoot, "Player", "Gun");
+                        Directory.CreateDirectory(destDir);
+
+                        var fileName = Path.GetFileName(picked);
+                        if (string.IsNullOrWhiteSpace(fileName))
+                        {
+                            ShowToast("Invalid file name", new Color(255, 220, 200));
+                        }
+                        else
+                        {
+                            var destAbs = Path.Combine(destDir, fileName);
+                            var srcFull = Path.GetFullPath(picked);
+                            var dstFull = Path.GetFullPath(destAbs);
+
+                            if (!srcFull.Equals(dstFull, StringComparison.OrdinalIgnoreCase))
+                            {
+                                File.Copy(srcFull, dstFull, overwrite: true);
+                            }
+
+                            var rel = $"Player/Gun/{fileName}";
+                            _gunPathBuf = rel;
+                            g.Path = rel;
+                            _playerEditorDirty = true;
+                        }
                     }
-                    else
+                    catch (Exception ex)
                     {
-                        ShowToast("Pick a file inside the Content root", new Color(255, 220, 200));
+                        ShowToast($"Copy failed: {ex.Message}", new Color(255, 220, 200));
                     }
                 }
             }
