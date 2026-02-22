@@ -71,6 +71,8 @@ public sealed class EditorApp : IDisposable
     private IReadOnlyList<AssetItem> _objectAssets = Array.Empty<AssetItem>();
     private IReadOnlyList<AssetItem> _backgroundAssets = Array.Empty<AssetItem>();
 
+    private const int TopBarButtonHeight = 32;
+
     private bool _placingPlayer;
     private bool _playerSelected;
     private bool _draggingPlayer;
@@ -398,6 +400,8 @@ public sealed class EditorApp : IDisposable
         var x = rect.X + 10;
         var y = rect.Y + 8;
 
+        DrawTopRightUploadButtons(sb, ui, rect, y);
+
         Widgets.Label(sb, ui, new Vector2(x, y + 6), "Level:");
         x += 60;
 
@@ -427,6 +431,140 @@ public sealed class EditorApp : IDisposable
         {
             Widgets.Label(sb, ui, new Vector2(newRect.Right + 20, y + 6), $"Editing: {_loadedLevelKey}");
         }
+    }
+
+    private void DrawTopRightUploadButtons(SpriteBatch sb, UiContext ui, Rectangle topBar, int y)
+    {
+        var enabled = _levelKeys.Count > 0;
+
+        const int padRight = 10;
+        const int gap = 8;
+        const int w = 160;
+        var total = w * 3 + gap * 2;
+        var startX = topBar.Right - padRight - total;
+
+        var bgRect = new Rectangle(startX, y, w, TopBarButtonHeight);
+        var tileRect = new Rectangle(bgRect.Right + gap, y, w, TopBarButtonHeight);
+        var objRect = new Rectangle(tileRect.Right + gap, y, w, TopBarButtonHeight);
+
+        if (Widgets.Button(sb, ui, bgRect, "Upload Background", enabled: enabled))
+        {
+            UploadAssetForSelectedLevel(AssetKind.Background);
+        }
+
+        if (Widgets.Button(sb, ui, tileRect, "Upload Tile", enabled: enabled))
+        {
+            UploadAssetForSelectedLevel(AssetKind.Tile);
+        }
+
+        if (Widgets.Button(sb, ui, objRect, "Upload Object", enabled: enabled))
+        {
+            UploadAssetForSelectedLevel(AssetKind.Object);
+        }
+    }
+
+    private void UploadAssetForSelectedLevel(AssetKind kind)
+    {
+        if (_levelKeys.Count == 0)
+        {
+            ShowToast("No level selected", new Color(255, 220, 180));
+            return;
+        }
+
+        var levelKey = _levelKeys[Math.Clamp(_selectedLevelIndex, 0, _levelKeys.Count - 1)];
+        var levelRoot = _paths.GetLevelAssetsRoot(levelKey);
+
+        var subdir = kind switch
+        {
+            AssetKind.Tile => "Tiles",
+            AssetKind.Object => "Objects",
+            AssetKind.Background => "Background",
+            _ => ""
+        };
+
+        if (string.IsNullOrWhiteSpace(subdir))
+        {
+            ShowToast("Unknown asset kind", new Color(255, 200, 200));
+            return;
+        }
+
+        var destDir = Path.Combine(levelRoot, subdir);
+        Directory.CreateDirectory(destDir);
+
+        if (!FilePicker.TryPickPng(destDir, out var sourcePath) || string.IsNullOrWhiteSpace(sourcePath))
+        {
+            return;
+        }
+
+        if (!File.Exists(sourcePath))
+        {
+            ShowToast("File does not exist", new Color(255, 200, 200));
+            return;
+        }
+
+        var ext = Path.GetExtension(sourcePath);
+        if (!string.Equals(ext, ".png", StringComparison.OrdinalIgnoreCase))
+        {
+            ShowToast("Only PNG files are supported", new Color(255, 220, 180));
+            return;
+        }
+
+        var destPath = GetUniqueCopyPath(destDir, Path.GetFileName(sourcePath));
+
+        try
+        {
+            File.Copy(sourcePath, destPath);
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Upload failed: {ex.Message}", new Color(255, 200, 200));
+            return;
+        }
+
+        // Ensure the level uses the standard background folder path.
+        if (kind == AssetKind.Background && _level is not null && string.Equals(_loadedLevelKey, levelKey, StringComparison.OrdinalIgnoreCase))
+        {
+            _level.LevelBackground = $"Backgrounds/{levelKey}/Background";
+        }
+
+        if (_assetDiscovery is not null && string.Equals(_loadedLevelKey, levelKey, StringComparison.OrdinalIgnoreCase))
+        {
+            var assets = _assetDiscovery.DiscoverAssets(levelKey);
+            _tileAssets = assets.Tiles;
+            _objectAssets = assets.Objects;
+            _backgroundAssets = assets.Backgrounds;
+        }
+
+        var kindLabel = kind.ToString();
+        ShowToast($"Uploaded {kindLabel}: {Path.GetFileName(destPath)}", new Color(210, 255, 210));
+    }
+
+    private static string GetUniqueCopyPath(string directory, string desiredFileName)
+    {
+        var baseName = Path.GetFileNameWithoutExtension(desiredFileName);
+        var ext = Path.GetExtension(desiredFileName);
+        if (string.IsNullOrWhiteSpace(ext))
+        {
+            ext = ".png";
+        }
+
+        var candidate = Path.Combine(directory, baseName + ext);
+        if (!File.Exists(candidate))
+        {
+            return candidate;
+        }
+
+        for (var i = 1; i < 10_000; i++)
+        {
+            candidate = Path.Combine(directory, $"{baseName}_{i}{ext}");
+            if (!File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        // Extremely unlikely; fallback to a GUID.
+        return Path.Combine(directory, $"{baseName}_{Guid.NewGuid():N}{ext}");
     }
 
     private void DrawToast(SpriteBatch sb, UiContext ui, Rectangle topBar)
