@@ -19,6 +19,7 @@ public sealed class LoadingState : IGameState
     private AnimatedGifTexture? _gif;
     private Texture2D? _fadeTexture;
     private double _elapsed;
+    private string _versionText = string.Empty;
 
     private const double MinDisplaySeconds = 2.0;
     private const double FadeSeconds = 0.35;
@@ -34,6 +35,7 @@ public sealed class LoadingState : IGameState
         StructuredLog.Info("State", nameof(LoadingState), nameof(OnEnter), "Enter LoadingState");
         _elapsed = 0;
         _font = new PixelFont(_context.GraphicsDevice);
+        _versionText = "v" + GameVersion.GetDisplayVersion();
 
         _background?.Dispose();
         _background = null;
@@ -132,6 +134,12 @@ public sealed class LoadingState : IGameState
             var size = _font.MeasureString(title, scale);
             var pos = new Vector2((viewport.Width - size.X) / 2f, (viewport.Height - size.Y) / 2f);
             _font.DrawString(spriteBatch, title, pos, Color.White, scale);
+
+            const int versionScale = 2;
+            const int pad = 16;
+            var vSize = _font.MeasureString(_versionText, versionScale);
+            var vPos = new Vector2(pad, viewport.Height - vSize.Y - pad);
+            _font.DrawString(spriteBatch, _versionText, vPos, Color.LightGray, versionScale);
         }
 
         if (_gif != null)

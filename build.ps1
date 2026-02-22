@@ -126,6 +126,38 @@ function Prune-Builds {
     }
 }
 
+function Sync-Directory {
+    param(
+        [Parameter(Mandatory = $true)][string]$SourceDir,
+        [Parameter(Mandatory = $true)][string]$DestDir
+    )
+
+    if (-not (Test-Path -LiteralPath $SourceDir)) {
+        throw "Source directory not found: $SourceDir"
+    }
+
+    # Ensure destination exists
+    New-Item -ItemType Directory -Force -Path $DestDir | Out-Null
+
+    $robocopy = Get-Command robocopy -ErrorAction SilentlyContinue
+    if ($null -ne $robocopy) {
+        # /MIR mirrors and deletes extraneous files in destination.
+        # Robocopy exit codes: 0-7 are success (including 'some files copied').
+        & robocopy $SourceDir $DestDir /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
+        if ($LASTEXITCODE -gt 7) {
+            throw "robocopy failed (exit code $LASTEXITCODE) syncing '$SourceDir' -> '$DestDir'"
+        }
+        return
+    }
+
+    # Fallback: wipe destination and copy.
+    if (Test-Path -LiteralPath $DestDir) {
+        Remove-Item -LiteralPath $DestDir -Recurse -Force
+    }
+    New-Item -ItemType Directory -Force -Path $DestDir | Out-Null
+    Copy-Item -LiteralPath (Join-Path $SourceDir '*') -Destination $DestDir -Recurse -Force
+}
+
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $gameCsproj = Join-Path $repoRoot 'Game\Game.csproj'
 $gameDxCsproj = Join-Path $repoRoot 'GameDx\GameDx.csproj'
@@ -172,6 +204,10 @@ $buildRoot = Join-Path $repoRoot 'Build'
 $editorOut = Join-Path $buildRoot (Join-Path 'Editor' $newEditorVersion.ToString())
 $gameOut = Join-Path $buildRoot (Join-Path 'Game' $newGameVersion.ToString())
 
+$latestRoot = Join-Path $buildRoot 'Latest'
+$latestEditor = Join-Path $latestRoot 'Editor'
+$latestGame = Join-Path $latestRoot 'Game'
+
 if ($buildEditor) {
     Publish-Project -CsprojPath $editorCsproj -OutputDir $editorOut -Version $newEditorVersion
 } else {
@@ -192,6 +228,11 @@ if ($buildGame) {
 } else {
     Write-Host "Game version unchanged; skipping game build." -ForegroundColor Yellow
 }
+
+# Always refresh the Latest mirrors for the selected versions.
+Write-Host "Syncing Latest outputs" -ForegroundColor Cyan
+Sync-Directory -SourceDir $editorOut -DestDir $latestEditor
+Sync-Directory -SourceDir $gameOut -DestDir $latestGame
 
 Prune-Builds -BaseDir (Join-Path $buildRoot 'Editor') -MaxBuilds 5
 Prune-Builds -BaseDir (Join-Path $buildRoot 'Game') -MaxBuilds 5

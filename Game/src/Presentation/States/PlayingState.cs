@@ -544,7 +544,7 @@ public sealed class PlayingState : IGameState
             }
             else
             {
-                var spritesDir = FileContentLocator.TryResolveContentPath("Player/Sprites");
+                var spritesDir = FileContentLocator.TryResolveContentPath("Player/Sprites_teddy");
                 if (spritesDir != null && PlayerSpriteSheetBuilder.TryBuildFromFolder(_context.GraphicsDevice, spritesDir, out var playerTex))
                 {
                     _playerTexture = playerTex;
