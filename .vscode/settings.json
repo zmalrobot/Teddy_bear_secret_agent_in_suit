@@ -15,6 +15,7 @@
         "AlphaSum": true,
         "ImgSize": true,
         "ForEach-Object": true,
-        "ConvertFrom-Json": true
+        "ConvertFrom-Json": true,
+        "dotnet msbuild": true
     }
 }

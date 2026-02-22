@@ -8,12 +8,20 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>KillTheBrainrot.LevelEditor</AssemblyName>
     <RootNamespace>KillTheBrainrot.LevelEditor</RootNamespace>
-    <Version>0.0.1.3</Version>
+    <Version>0.0.1.6</Version>
+  </PropertyGroup>
+  <PropertyGroup>
+    <GeneratedAppIconPng>$(MSBuildProjectDirectory)\..\Game\Content\Icon\LevelEditorIcon.png</GeneratedAppIconPng>
+    <GeneratedAppIconIco>$(BaseIntermediateOutputPath)$(Configuration)\$(TargetFramework)\AppIcon.ico</GeneratedAppIconIco>
+    <ApplicationIcon>$(GeneratedAppIconIco)</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="FontStashSharp.MonoGame" Version="1.5.4" />
     <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.1.303" />
     <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Game\src\Services\Platform\WindowsNativeWindowIcon.cs" Link="Services\Platform\WindowsNativeWindowIcon.cs" />
   </ItemGroup>
   <!-- Do NOT copy the game's Content/ folder during build; the editor can point at an external Content root.
        Still include it on publish to keep packaged builds self-contained when desired. -->
@@ -23,4 +31,7 @@
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
   </ItemGroup>
+  <Target Name="GenerateAppIcon" BeforeTargets="CoreCompile;CreateAppHost" Inputs="$(GeneratedAppIconPng)" Outputs="$(GeneratedAppIconIco)">
+    <Exec Command="dotnet run --project &quot;$(MSBuildProjectDirectory)\..\Build\Tools\PngToIco\PngToIco.csproj&quot; -c $(Configuration) -- &quot;$(GeneratedAppIconPng)&quot; &quot;$(GeneratedAppIconIco)&quot;" />
+  </Target>
 </Project>

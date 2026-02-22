@@ -34,6 +34,7 @@ public sealed class LevelEditorGame : Game
     protected override void Initialize()
     {
         base.Initialize();
+        BlipBlopClone.Services.Platform.WindowsNativeWindowIcon.TryApplyFromExe(Window);
         _app.Initialize(Window);
     }
 
@@ -41,6 +42,8 @@ public sealed class LevelEditorGame : Game
     {
         _spriteBatch = new SpriteBatch(GraphicsDevice);
         _app.LoadContent(GraphicsDevice, Content);
+
+        BlipBlopClone.Services.Platform.WindowsNativeWindowIcon.TryApplyFromExe(Window);
     }
 
     protected override void Update(GameTime gameTime)

@@ -13,6 +13,7 @@ using BlipBlopClone.Core.Localization;
 using BlipBlopClone.Core.Levels;
 using BlipBlopClone.Core.Player;
 using BlipBlopClone.Services.Diagnostics;
+using BlipBlopClone.Services.Platform;
 using System;
 using System.Diagnostics;
 using System.Threading;
@@ -121,6 +122,8 @@ public class Game1 : Game
     {
         using var initTiming = StructuredLog.Measure("Lifecycle", nameof(Game1), nameof(Initialize), "Initialize");
         base.Initialize();
+
+        WindowsNativeWindowIcon.TryApplyFromExe(Window);
         Window.Title = _localization.T("game.title");
         _camera = new Camera2D(GraphicsDevice.Viewport);
 
@@ -185,6 +188,8 @@ public class Game1 : Game
         Window.IsBorderless = _settings.WindowMode == WindowMode.FullscreenWindow;
         _graphics.SynchronizeWithVerticalRetrace = _settings.VSync;
         _graphics.ApplyChanges();
+
+        WindowsNativeWindowIcon.TryApplyFromExe(Window);
 
         _soundManager.SetVolumes(_settings.MasterVolume, _settings.MusicVolume);
         _soundManager.Enabled = _settings.AudioEnabled;
