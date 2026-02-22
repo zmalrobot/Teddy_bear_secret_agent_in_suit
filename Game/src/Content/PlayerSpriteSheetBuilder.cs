@@ -186,12 +186,87 @@ public static class PlayerSpriteSheetBuilder
 
     private static (int frameW, int frameH, int cols, int rows) DetectStripLayout(Image<Rgba32> sourceStrip, int requiredFrames)
     {
-        // Common case for Content/Player/Sprites: a single horizontal strip with exactly N frames.
-        if (requiredFrames > 0 && sourceStrip.Width > 0 && (sourceStrip.Width % requiredFrames) == 0)
+        // Many packs are true sprite strips where the frame size can be inferred from the strip height:
+        // - Square frames: frame = H x H, cols = W / H (e.g. 1024x128 => 8 frames of 128x128)
+        // - Tall frames: frame = (H/2) x H, cols = W / (H/2) (e.g. 192x64 => 6 frames of 32x64)
+        //
+        // We try plausible layouts and choose the one that best matches the expected aspect and required frame count.
+        var w = sourceStrip.Width;
+        var h = sourceStrip.Height;
+
+        static (int frameW, int frameH, int cols, int rows) ClampLayout(int frameW, int frameH, int cols, int rows)
         {
-            var frameW = sourceStrip.Width / requiredFrames;
-            var frameH = sourceStrip.Height;
-            return (Math.Max(1, frameW), Math.Max(1, frameH), requiredFrames, 1);
+            return (Math.Max(1, frameW), Math.Max(1, frameH), Math.Max(1, cols), Math.Max(1, rows));
+        }
+
+        static float LayoutPenalty(int frameW, int frameH)
+        {
+            // Prefer square (1.0) or 2:1 tall (0.5) source frames.
+            var aspect = frameH > 0 ? (frameW / (float)frameH) : 999f;
+            var pSquare = MathF.Abs(aspect - 1f);
+            var pTall = MathF.Abs(aspect - 0.5f);
+            return MathF.Min(pSquare, pTall);
+        }
+
+        (int frameW, int frameH, int cols, int rows)? best = null;
+        var bestScore = float.PositiveInfinity;
+
+        void Consider(int frameW, int frameH, int cols, int rows)
+        {
+            if (frameW <= 0 || frameH <= 0 || cols <= 0 || rows <= 0)
+            {
+                return;
+            }
+
+            // Ensure the layout fits within the strip bounds.
+            if (frameW * cols > w || frameH * rows > h)
+            {
+                return;
+            }
+
+            var penalty = LayoutPenalty(frameW, frameH);
+            // Prefer layouts that have at least requiredFrames (so we don't have to modulo too hard).
+            // If requiredFrames is unknown/invalid, ignore.
+            var frameCount = cols * rows;
+            var shortage = requiredFrames > 0 ? MathF.Max(0f, requiredFrames - frameCount) : 0f;
+            // Tie-breaker: prefer a frame count closer to requiredFrames.
+            var distance = requiredFrames > 0 ? MathF.Abs(frameCount - requiredFrames) : 0f;
+
+            // Weight shortage heavily (wrong slicing), then aspect plausibility, then closeness.
+            var score = shortage * 1000f + penalty * 10f + distance;
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = (frameW, frameH, cols, rows);
+            }
+        }
+
+        // Candidate: square frames (H x H).
+        if (h > 0 && (w % h) == 0)
+        {
+            Consider(frameW: h, frameH: h, cols: w / h, rows: 1);
+        }
+
+        // Candidate: tall frames (H/2 x H).
+        if (h > 0 && (h % 2) == 0)
+        {
+            var fw = h / 2;
+            if (fw > 0 && (w % fw) == 0)
+            {
+                Consider(frameW: fw, frameH: h, cols: w / fw, rows: 1);
+            }
+        }
+
+        // Candidate: exact required frame strip (W/requiredFrames x H).
+        if (requiredFrames > 0 && w > 0 && (w % requiredFrames) == 0)
+        {
+            Consider(frameW: w / requiredFrames, frameH: h, cols: requiredFrames, rows: 1);
+        }
+
+        if (best.HasValue)
+        {
+            var b = best.Value;
+            return ClampLayout(b.frameW, b.frameH, b.cols, b.rows);
         }
 
         // Fallback: attempt square-grid detection (legacy packs or irregular inputs).
