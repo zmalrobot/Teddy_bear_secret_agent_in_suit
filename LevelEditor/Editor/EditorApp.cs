@@ -56,6 +56,23 @@ public sealed class EditorApp : IDisposable
     private const int PlayerWidth = 32;
     private const int PlayerHeight = 64;
 
+    private static readonly (string Id, string Label)[] InteractionOptions =
+    [
+        ("None", "None"),
+        ("LevelEnd", "Level ending"),
+        ("Checkpoint", "Checkpoint"),
+        ("InvisibleWall", "Invisible wall"),
+        ("EnemyWall", "Enemy wall"),
+        ("Heal", "Heal"),
+        ("FullHeal", "FullHeal"),
+        ("RemoveLifePoint", "Remove Life point"),
+        ("RemoveLives", "Remove Lives"),
+        ("InstaDeath", "Insta death"),
+        ("WeaponPickup", "Weapon pickup"),
+    ];
+
+    private static readonly string[] InteractionOptionLabels = InteractionOptions.Select(o => o.Label).ToArray();
+
     private Rectangle _playerEditorLastWindow;
     private Rectangle _playerEditorLastTuningRect;
 
@@ -88,7 +105,16 @@ public sealed class EditorApp : IDisposable
     private int _tileScroll;
     private int _objectScroll;
 
+    // Objects list has a synthetic first entry ("Blank") that places a transparent object.
+    private bool _blankObjectBrushActive;
+
     private AssetItem? _activeBrush;
+
+    // Inspector interaction dropdown state.
+    private bool _interactionDropdownOpen;
+    private int _interactionDropdownScroll;
+    private bool _weaponDropdownOpen;
+    private int _weaponDropdownScroll;
 
     private readonly Camera2D _camera = new();
     private Point? _panStartScreen;
@@ -300,6 +326,9 @@ public sealed class EditorApp : IDisposable
 
         var ui = new UiContext { Input = _input, Font = _font, Primitives = _primitives, FocusedControl = _focusedControl };
 
+        // Dropdown popups are rendered in an overlay pass so they are never overdrawn by later UI (e.g. Preview panels).
+        Widgets.BeginFrame();
+
         var w = _gd.Viewport.Width;
         var h = _gd.Viewport.Height;
 
@@ -378,6 +407,12 @@ public sealed class EditorApp : IDisposable
                 }
             }
         }
+
+        // Pass 5: popup overlays (dropdown lists etc.)
+        _gd.ScissorRectangle = full;
+        sb.Begin(samplerState: SamplerState.PointClamp, rasterizerState: rasterizer);
+        Widgets.FlushPopups(sb, ui);
+        sb.End();
 
         // Persist focus state for next frame.
         _focusedControl = ui.FocusedControl;
@@ -621,6 +656,7 @@ public sealed class EditorApp : IDisposable
             _activeBrush = null;
             _tileAssetIndex = -1;
             _objectAssetIndex = -1;
+            _blankObjectBrushActive = false;
         }
 
         // New global player editor button (always clickable).
@@ -647,6 +683,8 @@ public sealed class EditorApp : IDisposable
         {
             _tileAssetIndex = newIndex;
             _objectAssetIndex = -1;
+            _blankObjectBrushActive = false;
+            _placingPlayer = false;
             _activeBrush = (_tileAssetIndex >= 0 && _tileAssetIndex < _tileAssets.Count) ? _tileAssets[_tileAssetIndex] : null;
         }
 
@@ -655,13 +693,27 @@ public sealed class EditorApp : IDisposable
         y += 24;
 
         var objectsRect = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, rect.Bottom - y - pad);
-        var objNames = _objectAssets.Select(a => a.RelativeTexturePath).ToList();
+        var objNames = new List<string>(capacity: _objectAssets.Count + 1) { "Blank" };
+        objNames.AddRange(_objectAssets.Select(a => a.RelativeTexturePath));
         newIndex = Widgets.ListBox(sb, ui, objectsRect, objNames, _objectAssetIndex, scroll: ref _objectScroll, itemHeight: 22);
         if (newIndex != _objectAssetIndex)
         {
             _objectAssetIndex = newIndex;
             _tileAssetIndex = -1;
-            _activeBrush = (_objectAssetIndex >= 0 && _objectAssetIndex < _objectAssets.Count) ? _objectAssets[_objectAssetIndex] : null;
+            _placingPlayer = false;
+
+            // Index 0 is the synthetic "Blank" entry.
+            if (_objectAssetIndex == 0)
+            {
+                _blankObjectBrushActive = true;
+                _activeBrush = null;
+            }
+            else
+            {
+                _blankObjectBrushActive = false;
+                var realIndex = _objectAssetIndex - 1;
+                _activeBrush = (realIndex >= 0 && realIndex < _objectAssets.Count) ? _objectAssets[realIndex] : null;
+            }
         }
     }
 
@@ -695,10 +747,6 @@ public sealed class EditorApp : IDisposable
             y = DrawNumberField(sb, ui, x, y, "Col H", ref empty, _ => { }, enabled: false);
 
             y += 8;
-            var trigger = false;
-            _ = Widgets.Checkbox(sb, ui, new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24), "IsTrigger", trigger, enabled: false);
-
-            y += 34;
             var texLabel = _playerIdleResolvedPathCached is null
                 ? "Texture: (missing)"
                 : $"Texture: {MakeContentRelative(_playerIdleResolvedPathCached)}";
@@ -717,13 +765,38 @@ public sealed class EditorApp : IDisposable
             y = DrawNumberField(sb, ui, x, y, "Col H", ref _colH, v => SetSelectedColliderFromInspector(h: v), enabled: true);
 
             y += 8;
-            var isTrigger = _selectedEntity!.IsTrigger;
-            var newTrigger = Widgets.Checkbox(sb, ui, new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24), "IsTrigger", isTrigger, enabled: true);
-            if (newTrigger != isTrigger)
-                _selectedEntity.IsTrigger = newTrigger;
+            Widgets.Label(sb, ui, new Vector2(x, y + 6), "Interaction");
+            var interactionIndex = Array.FindIndex(InteractionOptions, o => string.Equals(o.Id, _selectedEntity!.Interaction, StringComparison.OrdinalIgnoreCase));
+            if (interactionIndex < 0) interactionIndex = 0;
+            var interactionRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
+            if (Widgets.Dropdown(sb, ui, interactionRect, InteractionOptionLabels, ref interactionIndex, ref _interactionDropdownOpen, ref _interactionDropdownScroll, maxVisible: 9))
+            {
+                ApplyInteractionToEntity(_selectedEntity!, InteractionOptions[interactionIndex].Id);
+            }
 
             y += 34;
-            Widgets.Label(sb, ui, new Vector2(x, y), $"Texture: {_selectedEntity.TexturePath}", new Color(180, 180, 180));
+            if (string.Equals(_selectedEntity!.Interaction, "WeaponPickup", StringComparison.OrdinalIgnoreCase))
+            {
+                Widgets.Label(sb, ui, new Vector2(x, y + 6), "Weapon");
+                var weaponItems = GetWeaponUnlockDropdownItems();
+                var weaponIndex = 0;
+                if (!string.IsNullOrWhiteSpace(_selectedEntity.WeaponToUnlock))
+                {
+                    var idx = weaponItems.IndexOf(_selectedEntity.WeaponToUnlock);
+                    weaponIndex = idx >= 0 ? idx : 0;
+                }
+
+                var weaponRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
+                if (Widgets.Dropdown(sb, ui, weaponRect, weaponItems, ref weaponIndex, ref _weaponDropdownOpen, ref _weaponDropdownScroll, maxVisible: 9))
+                {
+                    _selectedEntity.WeaponToUnlock = weaponIndex <= 0 ? string.Empty : weaponItems[weaponIndex];
+                }
+
+                y += 34;
+            }
+
+            var tex = string.IsNullOrWhiteSpace(_selectedEntity.TexturePath) ? "(blank)" : _selectedEntity.TexturePath;
+            Widgets.Label(sb, ui, new Vector2(x, y), $"Texture: {tex}", new Color(180, 180, 180));
             y += 26;
         }
         else
@@ -739,8 +812,8 @@ public sealed class EditorApp : IDisposable
             y = DrawNumberField(sb, ui, x, y, "Col H", ref empty, _ => { }, enabled: false);
 
             y += 8;
-            Widgets.Checkbox(sb, ui, new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24), "IsTrigger", value: false, enabled: false);
-            y += 34;
+            Widgets.Label(sb, ui, new Vector2(x, y), "Interaction:", new Color(150, 150, 150));
+            y += 26;
             Widgets.Label(sb, ui, new Vector2(x, y), "Texture:", new Color(150, 150, 150));
             y += 26;
         }
@@ -773,7 +846,8 @@ public sealed class EditorApp : IDisposable
         }
         else
         {
-            Widgets.Label(sb, ui, new Vector2(previewRect.X + 8, previewRect.Y + 8), "(none)", new Color(150, 150, 150));
+            var label = _blankObjectBrushActive ? "(blank)" : "(none)";
+            Widgets.Label(sb, ui, new Vector2(previewRect.X + 8, previewRect.Y + 8), label, new Color(150, 150, 150));
         }
 
         y += previewRect.Height + 12;
@@ -812,6 +886,56 @@ public sealed class EditorApp : IDisposable
         if (enabled && committed && float.TryParse(buffer, out var v))
             onCommit(v);
         return y + 32;
+    }
+
+    private static void ApplyInteractionToEntity(PlacedEntity entity, string interactionId)
+    {
+        interactionId = string.IsNullOrWhiteSpace(interactionId) ? "None" : interactionId;
+        entity.Interaction = interactionId;
+
+        // Keep legacy trigger state when interaction is "None" (back-compat for old levels).
+        if (string.Equals(interactionId, "None", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        // InvisibleWall is solid, everything else is trigger-like.
+        // EnemyWall is a trigger volume that affects enemies in-game.
+        entity.IsTrigger = interactionId is "InvisibleWall" ? false : true;
+
+        if (interactionId != "WeaponPickup")
+            entity.WeaponToUnlock = string.Empty;
+    }
+
+    private List<string> GetWeaponUnlockDropdownItems()
+    {
+        // Load player.json lazily so the inspector can offer weapons even if the player editor was never opened.
+        if (_playerConfig is null)
+        {
+            try
+            {
+                var path = Path.Combine(_paths.ContentRoot, "Player", "player.json");
+                if (PlayerConfigStore.TryLoad(path, out var cfg, out _))
+                    _playerConfig = cfg;
+            }
+            catch
+            {
+                // Ignore. We can still present an empty list.
+            }
+
+            _playerConfig ??= new PlayerConfigFile();
+        }
+
+        var items = new List<string> { "(none)" };
+        if (_playerConfig.Guns is { Count: > 0 } guns)
+        {
+            foreach (var g in guns)
+            {
+                var name = g.Name ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(name))
+                    items.Add(name);
+            }
+        }
+
+        return items;
     }
 
     private void OpenPlayerEditor()
@@ -2602,7 +2726,7 @@ public sealed class EditorApp : IDisposable
                 return;
             }
 
-            if (_activeBrush is not null)
+            if (_activeBrush is not null || _blankObjectBrushActive)
             {
                 PlaceEntity(mouseWorld);
             }
@@ -2745,7 +2869,26 @@ public sealed class EditorApp : IDisposable
 
     private void PlaceEntity(Vector2 mouseWorld)
     {
-        if (_level is null || _activeBrush is null || _textures is null)
+        if (_level is null)
+            return;
+
+        // Synthetic blank object brush (no texture).
+        if (_blankObjectBrushActive)
+        {
+            var blankPos = Snap(mouseWorld);
+            var levelBounds = GetLevelWorldBounds();
+            blankPos = new Vector2(
+                Math.Clamp(blankPos.X, levelBounds.Left, Math.Max(levelBounds.Left, levelBounds.Right - GridSize)),
+                Math.Clamp(blankPos.Y, levelBounds.Top, Math.Max(levelBounds.Top, levelBounds.Bottom - GridSize)));
+
+            var blankCollider = new Rectangle((int)blankPos.X, (int)blankPos.Y, GridSize, GridSize);
+            var blankEntity = new PlacedObject(string.Empty, blankPos, blankCollider, isTrigger: false);
+            _level.Objects.Add(blankEntity);
+            SelectEntity(blankEntity);
+            return;
+        }
+
+        if (_activeBrush is null || _textures is null)
             return;
 
         var pos = Snap(mouseWorld);

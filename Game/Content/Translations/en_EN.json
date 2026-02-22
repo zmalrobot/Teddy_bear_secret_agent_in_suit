@@ -75,6 +75,7 @@
 
     "level.loading": "Loading",
     "level.unknown": "Level",
+    "level.exit.killAllEnemies": "YOU MUST KILL ALL THE BASTARDS BEFORE PROCEED",
 
     "pause.gun": "Gun",
     "pause.noGuns": "No guns found",

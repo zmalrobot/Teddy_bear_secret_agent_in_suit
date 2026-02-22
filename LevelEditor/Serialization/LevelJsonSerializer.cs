@@ -80,24 +80,47 @@ public sealed class LevelJsonSerializer
     {
         var pos = new Vector2(dto.Position.X, dto.Position.Y);
         var col = new Microsoft.Xna.Framework.Rectangle(dto.Collider.X, dto.Collider.Y, dto.Collider.Width, dto.Collider.Height);
-        return new PlacedTile(dto.TexturePath, pos, col, dto.IsTrigger);
+        var interaction = string.IsNullOrWhiteSpace(dto.Interaction) ? "None" : dto.Interaction;
+        var weapon = dto.WeaponToUnlock ?? string.Empty;
+        var isTrigger = ShouldBeTrigger(interaction, fallback: dto.IsTrigger);
+        return new PlacedTile(dto.TexturePath, pos, col, isTrigger, interaction, weapon);
     }
 
     private static PlacedObject ToObject(PlacedEntityDto dto)
     {
         var pos = new Vector2(dto.Position.X, dto.Position.Y);
         var col = new Microsoft.Xna.Framework.Rectangle(dto.Collider.X, dto.Collider.Y, dto.Collider.Width, dto.Collider.Height);
-        return new PlacedObject(dto.TexturePath, pos, col, dto.IsTrigger);
+        var interaction = string.IsNullOrWhiteSpace(dto.Interaction) ? "None" : dto.Interaction;
+        var weapon = dto.WeaponToUnlock ?? string.Empty;
+        var isTrigger = ShouldBeTrigger(interaction, fallback: dto.IsTrigger);
+        return new PlacedObject(dto.TexturePath, pos, col, isTrigger, interaction, weapon);
     }
 
     private static PlacedEntityDto ToDto(PlacedEntity e)
     {
+        var interaction = string.IsNullOrWhiteSpace(e.Interaction) ? "None" : e.Interaction;
         return new PlacedEntityDto
         {
             TexturePath = e.TexturePath,
             Position = new PositionDto { X = e.Position.X, Y = e.Position.Y },
             Collider = new ColliderDto { X = e.Collider.X, Y = e.Collider.Y, Width = e.Collider.Width, Height = e.Collider.Height },
-            IsTrigger = e.IsTrigger
+            // Derive trigger-ness from interaction type so gameplay rules are consistent.
+            IsTrigger = ShouldBeTrigger(interaction, fallback: e.IsTrigger),
+            Interaction = interaction,
+            WeaponToUnlock = string.IsNullOrWhiteSpace(e.WeaponToUnlock) ? null : e.WeaponToUnlock
         };
+    }
+
+    private static bool ShouldBeTrigger(string interaction, bool fallback)
+    {
+        // Solid colliders: invisible walls.
+        // Everything else is treated as a trigger volume.
+        if (string.Equals(interaction, "InvisibleWall", StringComparison.OrdinalIgnoreCase)) return false;
+
+        // None => fallback to preserve old authored intent (back-compat).
+        if (string.IsNullOrWhiteSpace(interaction) || string.Equals(interaction, "None", StringComparison.OrdinalIgnoreCase))
+            return fallback;
+
+        return true;
     }
 }

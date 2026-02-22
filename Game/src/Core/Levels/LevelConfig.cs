@@ -60,6 +60,10 @@ public sealed class PlacedEntityConfig
     public LevelPositionConfig Position { get; set; } = new();
     public LevelColliderConfig Collider { get; set; } = new();
     public bool IsTrigger { get; set; }
+
+    // New interaction system authored by LevelEditor.
+    public string Interaction { get; set; } = "None";
+    public string WeaponToUnlock { get; set; } = string.Empty;
 }
 
 public sealed class LevelPositionConfig

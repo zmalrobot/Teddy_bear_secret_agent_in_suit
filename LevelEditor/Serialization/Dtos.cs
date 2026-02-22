@@ -26,6 +26,10 @@ public sealed class PlacedEntityDto
     [JsonPropertyName("Position")] public PositionDto Position { get; set; } = new();
     [JsonPropertyName("Collider")] public ColliderDto Collider { get; set; } = new();
     [JsonPropertyName("IsTrigger")] public bool IsTrigger { get; set; }
+
+    // Interaction metadata (optional for older level files).
+    [JsonPropertyName("Interaction")] public string? Interaction { get; set; }
+    [JsonPropertyName("WeaponToUnlock")] public string? WeaponToUnlock { get; set; }
 }
 
 public sealed class PositionDto

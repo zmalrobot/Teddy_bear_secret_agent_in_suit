@@ -57,6 +57,8 @@ public sealed class GameWorld
     public WaveManager WaveManager => _waveManager;
     public HitPauseController HitPause => _hitPause;
 
+    public IReadOnlyList<Enemy> Enemies => _enemies;
+
     public void SetWorldBounds(Rectangle? worldBounds)
     {
         _worldBounds = worldBounds;

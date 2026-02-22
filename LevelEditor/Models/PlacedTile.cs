@@ -4,8 +4,8 @@ namespace KillTheBrainrot.LevelEditor.Models;
 
 public sealed class PlacedTile : PlacedEntity
 {
-    public PlacedTile(string texturePath, Vector2 position, Rectangle collider, bool isTrigger)
-        : base(texturePath, position, collider, isTrigger)
+    public PlacedTile(string texturePath, Vector2 position, Rectangle collider, bool isTrigger, string interaction = "None", string weaponToUnlock = "")
+        : base(texturePath, position, collider, isTrigger, interaction, weaponToUnlock)
     {
     }
 }

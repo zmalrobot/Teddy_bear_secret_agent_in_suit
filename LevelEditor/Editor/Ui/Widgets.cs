@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using FontStashSharp;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -7,6 +9,24 @@ namespace KillTheBrainrot.LevelEditor.Editor.Ui;
 
 public static class Widgets
 {
+    private static readonly List<Action<SpriteBatch, UiContext>> _popupDrawQueue = new();
+
+    public static void BeginFrame()
+    {
+        _popupDrawQueue.Clear();
+    }
+
+    public static void FlushPopups(SpriteBatch sb, UiContext ui)
+    {
+        if (_popupDrawQueue.Count == 0)
+            return;
+
+        foreach (var draw in _popupDrawQueue)
+            draw(sb, ui);
+
+        _popupDrawQueue.Clear();
+    }
+
     public static bool Button(SpriteBatch sb, UiContext ui, Rectangle rect, string text, bool enabled = true)
     {
         var hovered = ui.Input.IsMouseOver(rect);
@@ -154,6 +174,10 @@ public static class Widgets
         ui.Primitives.FillRect(sb, rect, new Color(34, 34, 38));
         ui.Primitives.DrawRect(sb, rect, new Color(90, 90, 98));
 
+        // We don't have per-widget scissor clipping here (MonoGame scissor state is captured at Begin()),
+        // so avoid drawing partially visible rows that would otherwise spill into surrounding UI.
+        var innerRect = new Rectangle(rect.X + 1, rect.Y + 1, Math.Max(0, rect.Width - 2), Math.Max(0, rect.Height - 2));
+
         if (ui.Input.ScrollWheelDelta != 0 && ui.Input.IsMouseOver(rect))
         {
             scroll -= Math.Sign(ui.Input.ScrollWheelDelta) * itemHeight * 2;
@@ -167,17 +191,23 @@ public static class Widgets
         for (var i = startIndex; i < items.Count && y < rect.Bottom; i++)
         {
             var itemRect = new Rectangle(rect.X + 1, y, rect.Width - 2, itemHeight);
-            var hovered = ui.Input.IsMouseOver(itemRect);
+            var hoverRect = Rectangle.Intersect(itemRect, innerRect);
+            var hovered = hoverRect.Width > 0 && hoverRect.Height > 0 && ui.Input.IsMouseOver(hoverRect);
             var selected = i == selectedIndex;
 
-            if (selected)
-                ui.Primitives.FillRect(sb, itemRect, new Color(70, 70, 78));
-            else if (hovered)
-                ui.Primitives.FillRect(sb, itemRect, new Color(50, 50, 56));
+            var fullyVisible = itemRect.Y >= innerRect.Y && itemRect.Bottom <= innerRect.Bottom;
 
-            var maxTextWidth = Math.Max(1, itemRect.Width - 12);
-            var label = Ellipsize(ui, items[i], maxTextWidth);
-            sb.DrawString(ui.Font, label, new Vector2(itemRect.X + 6, itemRect.Y + 3), new Color(230, 230, 230));
+            if (fullyVisible)
+            {
+                if (selected)
+                    ui.Primitives.FillRect(sb, itemRect, new Color(70, 70, 78));
+                else if (hovered)
+                    ui.Primitives.FillRect(sb, itemRect, new Color(50, 50, 56));
+
+                var maxTextWidth = Math.Max(1, itemRect.Width - 12);
+                var label = Ellipsize(ui, items[i], maxTextWidth);
+                sb.DrawString(ui.Font, label, new Vector2(itemRect.X + 6, itemRect.Y + 3), new Color(230, 230, 230));
+            }
 
             if (ui.Input.LeftPressed && hovered)
                 selectedIndex = i;
@@ -255,38 +285,68 @@ public static class Widgets
             scroll = Math.Clamp(scroll, 0, Math.Max(0, items.Count * itemHeight - (visible * itemHeight)));
             var firstIndex = scroll / itemHeight;
 
-            ui.Primitives.FillRect(sb, listRect, new Color(34, 34, 38));
-            ui.Primitives.DrawRect(sb, listRect, new Color(90, 90, 98));
-
-            var y = listRect.Y + 1;
+            // Handle input against the list even though we draw it later in the popup overlay pass.
+            var hitY = listRect.Y + 1;
             for (var i = 0; i < visible; i++)
             {
                 var idx = firstIndex + i;
                 if (idx >= items.Count)
                     break;
-                var r = new Rectangle(listRect.X + 1, y, listRect.Width - 2, itemHeight);
+
+                var r = new Rectangle(listRect.X + 1, hitY, listRect.Width - 2, itemHeight);
                 var over = ui.Input.IsMouseOver(r);
-
-                if (idx == selectedIndex)
-                    ui.Primitives.FillRect(sb, r, new Color(70, 70, 78));
-                else if (over)
-                    ui.Primitives.FillRect(sb, r, new Color(50, 50, 56));
-
-                sb.DrawString(ui.Font, items[idx], new Vector2(r.X + 6, r.Y + 3), new Color(230, 230, 230));
 
                 if (ui.Input.LeftPressed && over)
                 {
                     selectedIndex = idx;
                     open = false;
                     changed = true;
+                    break;
                 }
 
-                y += itemHeight;
+                hitY += itemHeight;
             }
 
             // Click outside closes.
             if (ui.Input.LeftPressed && !rect.Contains(ui.Input.MousePosition) && !listRect.Contains(ui.Input.MousePosition))
                 open = false;
+
+            if (open)
+            {
+                var drawSelectedIndex = selectedIndex;
+                var drawScroll = scroll;
+                _popupDrawQueue.Add((popupSb, popupUi) =>
+                {
+                    var drawVisible = Math.Min(maxVisible, items.Count);
+                    if (drawVisible <= 0)
+                        return;
+
+                    var drawListRect = new Rectangle(rect.X, rect.Bottom + 2, rect.Width, drawVisible * itemHeight + 2);
+                    var drawFirstIndex = Math.Clamp(drawScroll, 0, Math.Max(0, items.Count * itemHeight - (drawVisible * itemHeight))) / itemHeight;
+
+                    popupUi.Primitives.FillRect(popupSb, drawListRect, new Color(34, 34, 38));
+                    popupUi.Primitives.DrawRect(popupSb, drawListRect, new Color(90, 90, 98));
+
+                    var yy = drawListRect.Y + 1;
+                    for (var i = 0; i < drawVisible; i++)
+                    {
+                        var idx = drawFirstIndex + i;
+                        if (idx >= items.Count)
+                            break;
+
+                        var r = new Rectangle(drawListRect.X + 1, yy, drawListRect.Width - 2, itemHeight);
+                        var over = popupUi.Input.IsMouseOver(r);
+
+                        if (idx == drawSelectedIndex)
+                            popupUi.Primitives.FillRect(popupSb, r, new Color(70, 70, 78));
+                        else if (over)
+                            popupUi.Primitives.FillRect(popupSb, r, new Color(50, 50, 56));
+
+                        popupSb.DrawString(popupUi.Font, items[idx], new Vector2(r.X + 6, r.Y + 3), new Color(230, 230, 230));
+                        yy += itemHeight;
+                    }
+                });
+            }
         }
 
         return changed;

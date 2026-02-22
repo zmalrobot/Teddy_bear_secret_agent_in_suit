@@ -76,6 +76,23 @@ public sealed class PlayingState : IGameState
     private readonly List<LevelPlacedVisual> _levelTiles = new();
     private readonly List<LevelPlacedVisual> _levelObjects = new();
     private readonly List<Rectangle> _levelSolidColliders = new();
+
+    private sealed class LevelInteractionVolume
+    {
+        public required int Id { get; init; }
+        public required string Interaction { get; init; }
+        public string WeaponToUnlock { get; init; } = string.Empty;
+        public required Rectangle WorldRect { get; init; }
+        public bool OneShot { get; init; }
+        public bool Consumed { get; set; }
+    }
+
+    private readonly List<LevelInteractionVolume> _interactionVolumes = new();
+    private readonly HashSet<int> _playerOverlappingVolumes = new();
+    private readonly HashSet<int> _playerOverlappingVolumesNext = new();
+
+    private string? _interactionMessage;
+    private float _interactionMessageTimer;
     private PixelFont? _hudFont;
     private Player? _player;
     private int _score;
@@ -263,6 +280,8 @@ public sealed class PlayingState : IGameState
         _context.Camera.Update(gameTime);
         _context.Camera.ClampToWorldBounds(_levelWorldBounds);
 
+        UpdateInteractions(gameTime);
+
         if (!_world.Player.IsActive)
         {
             HandlePlayerDeath();
@@ -380,6 +399,8 @@ public sealed class PlayingState : IGameState
             var pauseHint = _context.Localization.T("hud.pauseHint");
 
             _hud.Draw(spriteBatch, _world.Player, _lives, levelName, 0, pauseHint);
+
+            DrawInteractionMessage(spriteBatch);
 
             if (_context.Settings.ShowFps && _hudFont != null)
             {
@@ -590,6 +611,7 @@ public sealed class PlayingState : IGameState
         {
             foreach (var e in _level.Tiles)
             {
+                TryRegisterInteractionVolume(e);
                 TryAddSolidCollider(e);
 
                 if (TryBuildPlacedVisual(levelKey, e, out var visual) && visual != null)
@@ -603,6 +625,7 @@ public sealed class PlayingState : IGameState
         {
             foreach (var e in _level.Objects)
             {
+                TryRegisterInteractionVolume(e);
                 TryAddSolidCollider(e);
 
                 if (TryBuildPlacedVisual(levelKey, e, out var visual) && visual != null)
@@ -616,6 +639,11 @@ public sealed class PlayingState : IGameState
     private void TryAddSolidCollider(PlacedEntityConfig e)
     {
         if (e == null || e.Collider == null)
+        {
+            return;
+        }
+
+        if (e.IsTrigger)
         {
             return;
         }
@@ -639,6 +667,283 @@ public sealed class PlayingState : IGameState
         }
 
         _levelSolidColliders.Add(r);
+    }
+
+    private void TryRegisterInteractionVolume(PlacedEntityConfig e)
+    {
+        if (e == null || e.Collider == null)
+        {
+            return;
+        }
+
+        var interaction = e.Interaction ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(interaction) || string.Equals(interaction, "None", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        // InvisibleWall is a solid collider (not an interaction trigger).
+        if (string.Equals(interaction, "InvisibleWall", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var c = e.Collider;
+        if (c.Width <= 0 || c.Height <= 0)
+        {
+            return;
+        }
+
+        var worldRect = new Rectangle(
+            (int)MathF.Round(c.X * WorldRenderScale),
+            (int)MathF.Round(c.Y * WorldRenderScale),
+            (int)MathF.Round(c.Width * WorldRenderScale),
+            (int)MathF.Round(c.Height * WorldRenderScale));
+
+        if (worldRect.Width <= 0 || worldRect.Height <= 0)
+        {
+            return;
+        }
+
+        var oneShot = interaction is "Heal" or "FullHeal" or "RemoveLifePoint" or "RemoveLives" or "InstaDeath" or "WeaponPickup";
+
+        _interactionVolumes.Add(new LevelInteractionVolume
+        {
+            Id = _interactionVolumes.Count,
+            Interaction = interaction,
+            WeaponToUnlock = e.WeaponToUnlock ?? string.Empty,
+            WorldRect = worldRect,
+            OneShot = oneShot,
+            Consumed = false
+        });
+    }
+
+    private void UpdateInteractions(GameTime gameTime)
+    {
+        if (_world == null)
+        {
+            return;
+        }
+
+        var dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
+        if (_interactionMessageTimer > 0f)
+        {
+            _interactionMessageTimer = MathF.Max(0f, _interactionMessageTimer - dt);
+            if (_interactionMessageTimer <= 0f)
+            {
+                _interactionMessage = null;
+            }
+        }
+
+        if (_interactionVolumes.Count == 0)
+        {
+            return;
+        }
+
+        // EnemyWall acts on enemies (not the player) and can be applied continuously.
+        foreach (var v in _interactionVolumes)
+        {
+            if (string.Equals(v.Interaction, "EnemyWall", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyEnemyWall(v);
+            }
+        }
+
+        var playerBox = _world.Player.BoundingBox;
+        _playerOverlappingVolumesNext.Clear();
+
+        foreach (var v in _interactionVolumes)
+        {
+            if (v.OneShot && v.Consumed)
+            {
+                continue;
+            }
+
+            if (!playerBox.Intersects(v.WorldRect))
+            {
+                continue;
+            }
+
+            _playerOverlappingVolumesNext.Add(v.Id);
+            if (!_playerOverlappingVolumes.Contains(v.Id))
+            {
+                HandlePlayerEnteredInteraction(v);
+            }
+        }
+
+        _playerOverlappingVolumes.Clear();
+        foreach (var id in _playerOverlappingVolumesNext)
+        {
+            _playerOverlappingVolumes.Add(id);
+        }
+    }
+
+    private void ApplyEnemyWall(LevelInteractionVolume v)
+    {
+        if (_world == null)
+        {
+            return;
+        }
+
+        // Push enemies away from the wall volume so they don't cross it.
+        // This is a simple approximation that doesn't require changes to collision resolution.
+        foreach (var enemy in _world.Enemies)
+        {
+            if (!enemy.IsActive)
+            {
+                continue;
+            }
+
+            if (!enemy.BoundingBox.Intersects(v.WorldRect))
+            {
+                continue;
+            }
+
+            var dx = enemy.BoundingBox.Center.X < v.WorldRect.Center.X ? -1f : 1f;
+            enemy.ApplyImpulse(new Vector2(dx * 220f, 0f));
+        }
+    }
+
+    private void HandlePlayerEnteredInteraction(LevelInteractionVolume v)
+    {
+        if (_world == null)
+        {
+            return;
+        }
+
+        var player = _world.Player;
+        var interaction = v.Interaction;
+
+        StructuredLog.Info("Gameplay", nameof(PlayingState), nameof(HandlePlayerEnteredInteraction), "Interaction entered", new
+        {
+            interaction,
+            weapon = v.WeaponToUnlock,
+            rect = new { x = v.WorldRect.X, y = v.WorldRect.Y, w = v.WorldRect.Width, h = v.WorldRect.Height }
+        }, player.Id.ToString());
+
+        switch (interaction)
+        {
+            case "Checkpoint":
+                _spawnPoint = player.Position;
+                v.Consumed = v.OneShot;
+                break;
+
+            case "Heal":
+                player.Heal(1);
+                v.Consumed = true;
+                break;
+
+            case "FullHeal":
+                player.Heal(int.MaxValue);
+                v.Consumed = true;
+                break;
+
+            case "RemoveLifePoint":
+                player.TakeDamage(1);
+                v.Consumed = true;
+                break;
+
+            case "RemoveLives":
+                ApplyLivesDelta(-1);
+                v.Consumed = true;
+                break;
+
+            case "InstaDeath":
+                player.TakeDamage(int.MaxValue);
+                v.Consumed = true;
+                break;
+
+            case "WeaponPickup":
+                TryApplyWeaponPickup(v);
+                v.Consumed = true;
+                break;
+
+            case "LevelEnd":
+                TryCompleteLevelFromExit(v);
+                break;
+        }
+    }
+
+    private void ApplyLivesDelta(int delta)
+    {
+        if (_world == null)
+        {
+            return;
+        }
+
+        var before = _lives;
+        _lives = Math.Clamp(_lives + delta, 0, 99);
+        PlayerProgressCatalog.TrySetLives(_lives);
+
+        StructuredLog.Info("Gameplay", nameof(PlayingState), nameof(ApplyLivesDelta), "Lives updated", new
+        {
+            livesBefore = before,
+            livesAfter = _lives,
+            delta
+        }, _world.Player.Id.ToString());
+
+        if (_lives <= 0)
+        {
+            // Mirror the existing game-over flow.
+            _isGameOver = true;
+            LevelCatalog.ResetAllProgress();
+            LevelCatalog.TryClearCurrentLevel();
+            _context.SoundManager.StopSong();
+            _stateManager.Push(new GameOverState(_context, _stateManager));
+        }
+    }
+
+    private void TryApplyWeaponPickup(LevelInteractionVolume v)
+    {
+        if (string.IsNullOrWhiteSpace(v.WeaponToUnlock))
+        {
+            return;
+        }
+
+        // Find gun by name in Content/Player/player.json.
+        var gun = PlayerConfigCatalog.Guns.FirstOrDefault(g => string.Equals(g.Name, v.WeaponToUnlock, StringComparison.OrdinalIgnoreCase));
+        if (gun == null || string.IsNullOrWhiteSpace(gun.Path))
+        {
+            StructuredLog.Warn("Gameplay", nameof(PlayingState), nameof(TryApplyWeaponPickup), "Weapon pickup gun not found", new { name = v.WeaponToUnlock });
+            return;
+        }
+
+        _context.Settings.PlayerGun = gun.Path;
+        PlayerProgressCatalog.TrySaveSettings(_context.Settings);
+        ApplyPlayerEquipment(force: true);
+    }
+
+    private void TryCompleteLevelFromExit(LevelInteractionVolume v)
+    {
+        if (_world == null)
+        {
+            return;
+        }
+
+        if (_world.ActiveEnemyCount > 0)
+        {
+            var key = "level.exit.killAllEnemies";
+            var msg = _context.Localization.T(key, "YOU MUST KILL ALL THE BASTARDS BEFORE PROCEED");
+            ShowInteractionMessage(msg, seconds: 2.4f);
+            StructuredLog.Info("Gameplay", nameof(PlayingState), nameof(TryCompleteLevelFromExit), "Exit blocked; enemies remain", new
+            {
+                activeEnemies = _world.ActiveEnemyCount
+            }, _world.Player.Id.ToString());
+            return;
+        }
+
+        CompleteLevel();
+    }
+
+    private void ShowInteractionMessage(string message, float seconds)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return;
+        }
+
+        _interactionMessage = message;
+        _interactionMessageTimer = MathF.Max(_interactionMessageTimer, seconds);
     }
 
     private bool TryBuildPlacedVisual(string levelKey, PlacedEntityConfig e, out LevelPlacedVisual? visual)
@@ -771,11 +1076,33 @@ public sealed class PlayingState : IGameState
         }
     }
 
+    private void DrawInteractionMessage(SpriteBatch spriteBatch)
+    {
+        if (_hudFont == null || _interactionMessageTimer <= 0f || string.IsNullOrWhiteSpace(_interactionMessage))
+        {
+            return;
+        }
+
+        var viewport = spriteBatch.GraphicsDevice.Viewport;
+        const int scale = 2;
+        var text = _interactionMessage;
+        var size = _hudFont.MeasureString(text, scale);
+
+        var x = (viewport.Width - size.X) / 2f;
+        var y = 64f;
+
+        // Simple shadow for readability.
+        _hudFont.DrawString(spriteBatch, text, new Vector2(x + 2, y + 2), Color.Black, scale);
+        _hudFont.DrawString(spriteBatch, text, new Vector2(x, y), Color.White, scale);
+    }
+
     private void DisposeLevelPlacedVisuals()
     {
         _levelTiles.Clear();
         _levelObjects.Clear();
         _levelSolidColliders.Clear();
+        _interactionVolumes.Clear();
+        _playerOverlappingVolumes.Clear();
 
         foreach (var kvp in _levelPlacedTextureCache)
         {
