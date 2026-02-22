@@ -604,10 +604,16 @@ public sealed class PlayingState : IGameState
             }
             else
             {
-                var spritesDir = FileContentLocator.TryResolveContentPath("Player/Sprites_teddy");
-                if (spritesDir != null && PlayerSpriteSheetBuilder.TryBuildFromFolder(_context.GraphicsDevice, spritesDir, out var playerTex))
+                // Back-compat / content layout variations.
+                // Current repo content uses Content/Player/Sprites (Idle.png, Walk.png, Jump.png, Attack.png, Dead.png).
+                foreach (var candidateRel in new[] { "Player/Sprites" })
                 {
-                    _playerTexture = playerTex;
+                    var spritesDir = FileContentLocator.TryResolveContentPath(candidateRel);
+                    if (spritesDir != null && PlayerSpriteSheetBuilder.TryBuildFromFolder(_context.GraphicsDevice, spritesDir, out var playerTex))
+                    {
+                        _playerTexture = playerTex;
+                        break;
+                    }
                 }
             }
         }

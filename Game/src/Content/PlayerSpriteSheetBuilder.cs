@@ -62,7 +62,7 @@ public static class PlayerSpriteSheetBuilder
         var idlePath = PickFirstExisting(spritesFolder, allowAnyPngFallback: false, "Idle.png");
         var walkPath = PickFirstExisting(spritesFolder, allowAnyPngFallback: false, "Walk.png", "Run.png");
         var jumpPath = PickFirstExisting(spritesFolder, allowAnyPngFallback: false, "Jump.png", "Jump_1.png", "Jump_2.png");
-        var shootPath = PickFirstExisting(spritesFolder, allowAnyPngFallback: false, "Shoot.png", "Shot_1.png", "Shot_2.png", "Attack_1.png", "Attack_2.png");
+        var shootPath = PickFirstExisting(spritesFolder, allowAnyPngFallback: false, "Shoot.png", "Shot_1.png", "Shot_2.png", "Attack.png", "Attack_1.png", "Attack_2.png");
         var deathPath = PickFirstExisting(spritesFolder, allowAnyPngFallback: false, "Dead.png", "Death.png");
 
         if (idlePath == null || walkPath == null || shootPath == null || deathPath == null)
