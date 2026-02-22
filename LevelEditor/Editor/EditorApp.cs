@@ -10,6 +10,8 @@ using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
+using System.Globalization;
+using System.Reflection;
 using System.Text.RegularExpressions;
 
 namespace KillTheBrainrot.LevelEditor.Editor;
@@ -54,6 +56,11 @@ public sealed class EditorApp : IDisposable
     private const int PlayerWidth = 32;
     private const int PlayerHeight = 64;
 
+    private Rectangle _playerEditorLastWindow;
+    private Rectangle _playerEditorLastTuningRect;
+
+    private readonly Dictionary<string, Texture2D> _playerPreviewStripTextureCache = new(StringComparer.OrdinalIgnoreCase);
+
     private LevelModel? _level;
     private string? _loadedLevelKey;
 
@@ -95,6 +102,46 @@ public sealed class EditorApp : IDisposable
 
     private bool _vScrollDragging;
     private int _vScrollGrabOffsetY;
+
+    // Player editor (global config)
+    private bool _playerEditorOpen;
+    private PlayerConfigFile? _playerConfig;
+    private string? _playerConfigPath;
+    private string? _playerConfigLoadError;
+    private bool _playerEditorDirty;
+
+    private int _playerEditorTuningScrollY;
+
+    private readonly List<string> _playerAnimItems = new() { "Idle", "Walk", "Run", "Jump", "Attack", "Dead" };
+    private int _playerAnimIndex;
+    private bool _playerAnimDropdownOpen;
+    private int _playerAnimDropdownScroll;
+
+    private int _playerGunIndex;
+    private bool _playerGunDropdownOpen;
+    private int _playerGunDropdownScroll;
+
+    private string _lifePointsBuf = "";
+    private string _livesBuf = "";
+    private string _gunNameBuf = "";
+    private string _gunPathBuf = "";
+    private string _gunFireRateBuf = "";
+    private bool _gunEnabledBuf = true;
+
+    private readonly Dictionary<string, string> _tuningBuffers = new(StringComparer.Ordinal);
+
+    private bool _draggingGunAnchor;
+    private Point _gunDragOffset;
+
+    private sealed class AnimStripCache
+    {
+        public int FrameW;
+        public int FrameH;
+        public int Cols;
+        public Rectangle[] Crops = Array.Empty<Rectangle>();
+    }
+
+    private readonly Dictionary<string, AnimStripCache> _animStripCache = new(StringComparer.OrdinalIgnoreCase);
 
     public EditorApp()
     {
@@ -236,7 +283,9 @@ public sealed class EditorApp : IDisposable
         if (_selectedEntity is not null && _input.IsKeyPressed(Keys.Delete))
             DeleteSelectedEntity();
 
-        UpdateCanvasInteractions();
+        // When the player editor is open, treat it as modal and don't allow canvas interactions.
+        if (!_playerEditorOpen)
+            UpdateCanvasInteractions();
     }
 
     public void Draw(GameTime gameTime, SpriteBatch sb)
@@ -285,10 +334,57 @@ public sealed class EditorApp : IDisposable
         sb.Begin(samplerState: SamplerState.PointClamp, rasterizerState: rasterizer);
         DrawTopBar(sb, ui, topBar);
         DrawToast(sb, ui, topBar);
+        sb.End();
+
+        // Pass 4: modal overlays (player editor)
+        // IMPORTANT: MonoGame scissor state is effectively captured at SpriteBatch.Begin().
+        // To clip sub-regions (like the tuning box), we must set ScissorRectangle BEFORE Begin() and use separate passes.
+        if (_playerEditorOpen)
+        {
+            var window = ComputePlayerEditorWindow(full);
+            _playerEditorLastWindow = window;
+            _playerEditorLastTuningRect = Rectangle.Empty;
+
+            // 4a) Dim full screen.
+            _gd.ScissorRectangle = full;
+            sb.Begin(samplerState: SamplerState.PointClamp, rasterizerState: rasterizer);
+            ui.Primitives.FillRect(sb, full, new Color(0, 0, 0, 180));
+            sb.End();
+
+            // 4b) Draw window + all controls except the tuning list (clipped to window).
+            if (_playerEditorOpen)
+            {
+                _gd.ScissorRectangle = window;
+                sb.Begin(samplerState: SamplerState.PointClamp, rasterizerState: rasterizer);
+                _playerEditorLastTuningRect = DrawPlayerEditorOverlayWindow(sb, ui, window, gameTime);
+                sb.End();
+            }
+
+            // 4c) Draw tuning list clipped to tuning rect.
+            if (_playerEditorOpen && _playerEditorLastTuningRect.Width > 0 && _playerEditorLastTuningRect.Height > 0)
+            {
+                var clip = Rectangle.Intersect(window, _playerEditorLastTuningRect);
+                if (clip.Width > 0 && clip.Height > 0)
+                {
+                    _gd.ScissorRectangle = clip;
+                    sb.Begin(samplerState: SamplerState.PointClamp, rasterizerState: rasterizer);
+                    DrawPlayerEditorTuningOnly(sb, ui, _playerEditorLastTuningRect);
+                    sb.End();
+                }
+            }
+        }
 
         // Persist focus state for next frame.
         _focusedControl = ui.FocusedControl;
-        sb.End();
+    }
+
+    private static Rectangle ComputePlayerEditorWindow(Rectangle full)
+    {
+        var w = Math.Min(1080, full.Width - 80);
+        var h = Math.Min(760, full.Height - 80);
+        w = Math.Max(740, w);
+        h = Math.Max(520, h);
+        return new Rectangle(full.X + (full.Width - w) / 2, full.Y + (full.Height - h) / 2, w, h);
     }
 
     private void DrawTopBar(SpriteBatch sb, UiContext ui, Rectangle rect)
@@ -386,7 +482,14 @@ public sealed class EditorApp : IDisposable
             _objectAssetIndex = -1;
         }
 
-        y += 38;
+        // New global player editor button (always clickable).
+        var editPlayerBtn = new Rectangle(rect.X + pad, y + 32, rect.Width - pad * 2, 28);
+        if (Widgets.Button(sb, ui, editPlayerBtn, "Edit Player", enabled: true))
+        {
+            OpenPlayerEditor();
+        }
+
+        y += 38 + 32;
 
         Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), "Tiles");
         y += 24;
@@ -563,6 +666,839 @@ public sealed class EditorApp : IDisposable
         if (enabled && committed && float.TryParse(buffer, out var v))
             onCommit(v);
         return y + 32;
+    }
+
+    private void OpenPlayerEditor()
+    {
+        _playerEditorOpen = true;
+        _playerEditorDirty = false;
+        _playerEditorTuningScrollY = 0;
+        _draggingGunAnchor = false;
+        LoadPlayerConfigForEditor();
+    }
+
+    private void LoadPlayerConfigForEditor()
+    {
+        _playerConfigLoadError = null;
+        _playerConfigPath = Path.Combine(_paths.ContentRoot, "Player", "player.json");
+
+        if (!PlayerConfigStore.TryLoad(_playerConfigPath, out var cfg, out var error))
+        {
+            _playerConfig = new PlayerConfigFile();
+            _playerConfigLoadError = error ?? "Failed to load player.json";
+        }
+        else
+        {
+            _playerConfig = cfg;
+            _playerConfigLoadError = error;
+        }
+
+        SyncPlayerEditorBuffersFromConfig();
+    }
+
+    private void SyncPlayerEditorBuffersFromConfig()
+    {
+        var cfg = _playerConfig ??= new PlayerConfigFile();
+        cfg.Tuning ??= new PlayerTuningConfig();
+        cfg.Guns ??= new List<PlayerGunConfig>();
+
+        _lifePointsBuf = cfg.LifePoints.ToString(CultureInfo.InvariantCulture);
+        _livesBuf = cfg.Lives.ToString(CultureInfo.InvariantCulture);
+
+        if (_playerGunIndex < 0) _playerGunIndex = 0;
+        if (_playerGunIndex >= cfg.Guns.Count) _playerGunIndex = Math.Max(0, cfg.Guns.Count - 1);
+        if (cfg.Guns.Count > 0)
+        {
+            var g = cfg.Guns[_playerGunIndex];
+            _gunNameBuf = g.Name ?? string.Empty;
+            _gunPathBuf = g.Path ?? string.Empty;
+            _gunFireRateBuf = g.FireRate.ToString(CultureInfo.InvariantCulture);
+            _gunEnabledBuf = g.Enabled;
+        }
+        else
+        {
+            _gunNameBuf = string.Empty;
+            _gunPathBuf = string.Empty;
+            _gunFireRateBuf = "0.2";
+            _gunEnabledBuf = true;
+        }
+
+        _tuningBuffers.Clear();
+        foreach (var prop in GetTuningEditableProperties())
+        {
+            var val = prop.GetValue(cfg.Tuning);
+            var s = val switch
+            {
+                float f => f.ToString(CultureInfo.InvariantCulture),
+                int i => i.ToString(CultureInfo.InvariantCulture),
+                _ => val?.ToString() ?? string.Empty
+            };
+            _tuningBuffers[prop.Name] = s;
+        }
+    }
+
+    private static IReadOnlyList<PropertyInfo> GetTuningEditableProperties()
+    {
+        // Only expose numeric (int/float) properties.
+        var props = typeof(PlayerTuningConfig)
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(p => p.CanRead && p.CanWrite && (p.PropertyType == typeof(int) || p.PropertyType == typeof(float)))
+            .OrderBy(p => p.Name, StringComparer.Ordinal)
+            .ToList();
+        return props;
+    }
+
+    private Rectangle DrawPlayerEditorOverlayWindow(SpriteBatch sb, UiContext ui, Rectangle window, GameTime gameTime)
+    {
+        if (_primitives is null || _textures is null)
+            return Rectangle.Empty;
+
+        ui.Primitives.FillRect(sb, window, new Color(28, 28, 32));
+        ui.Primitives.DrawRect(sb, window, new Color(90, 90, 98), 2);
+
+        var pad = 12;
+        var x = window.X + pad;
+        var y = window.Y + pad;
+
+        Widgets.Label(sb, ui, new Vector2(x, y), "Player Editor");
+
+        var closeRect = new Rectangle(window.Right - pad - 34, window.Y + pad - 2, 34, 26);
+        if (Widgets.Button(sb, ui, closeRect, "X", enabled: true))
+        {
+            _playerEditorOpen = false;
+            _draggingGunAnchor = false;
+            return Rectangle.Empty;
+        }
+
+        var saveRect = new Rectangle(window.Right - pad - 34 - 92, window.Y + pad - 2, 88, 26);
+        if (Widgets.Button(sb, ui, saveRect, _playerEditorDirty ? "Save*" : "Save", enabled: true))
+        {
+            SavePlayerConfigFromEditor();
+        }
+
+        y += 34;
+
+        // Config path label
+        var pathLabel = _playerConfigPath is null ? "Path: (unknown)" : $"Path: {MakeContentRelative(_playerConfigPath)}";
+        Widgets.Label(sb, ui, new Vector2(x, y), pathLabel, new Color(170, 170, 170));
+        y += 22;
+
+        if (!string.IsNullOrWhiteSpace(_playerConfigLoadError))
+        {
+            Widgets.Label(sb, ui, new Vector2(x, y), $"Load warning: {_playerConfigLoadError}", new Color(255, 210, 210));
+            y += 22;
+        }
+
+        // Two columns: preview (left) + fields (right)
+        var inner = new Rectangle(window.X + pad, (int)y, window.Width - pad * 2, window.Bottom - (int)y - pad);
+        var previewW = Math.Min(420, inner.Width / 2);
+        var previewRect = new Rectangle(inner.X, inner.Y, previewW, inner.Height);
+        var fieldsRect = new Rectangle(previewRect.Right + pad, inner.Y, inner.Width - previewW - pad, inner.Height);
+
+        DrawPlayerEditorPreview(sb, ui, previewRect, gameTime);
+
+        return DrawPlayerEditorFieldsNonTuning(sb, ui, fieldsRect);
+    }
+
+    private void DrawPlayerEditorTuningOnly(SpriteBatch sb, UiContext ui, Rectangle tuningRect)
+    {
+        var cfg = _playerConfig;
+        if (cfg is null)
+            return;
+
+        DrawPlayerEditorTuningScrollable(sb, ui, tuningRect, cfg);
+    }
+
+    private void SavePlayerConfigFromEditor()
+    {
+        if (_playerConfigPath is null)
+        {
+            ShowToast("Missing player.json path", new Color(255, 200, 200));
+            return;
+        }
+
+        if (_playerConfig is null)
+            _playerConfig = new PlayerConfigFile();
+
+        if (!PlayerConfigStore.TrySave(_playerConfigPath, _playerConfig, out var error))
+        {
+            ShowToast($"Save failed: {error}", new Color(255, 200, 200));
+            return;
+        }
+
+        _playerEditorDirty = false;
+        ShowToast("Player config saved", new Color(210, 255, 210));
+    }
+
+    private enum PlayerAnim
+    {
+        Idle,
+        Walk,
+        Run,
+        Jump,
+        Attack,
+        Dead
+    }
+
+    private void DrawPlayerEditorPreview(SpriteBatch sb, UiContext ui, Rectangle rect, GameTime gameTime)
+    {
+        if (_textures is null)
+            return;
+
+        ui.Primitives.FillRect(sb, rect, new Color(22, 22, 26));
+        ui.Primitives.DrawRect(sb, rect, new Color(60, 60, 66));
+
+        var pad = 10;
+        var x = rect.X + pad;
+        var y = rect.Y + pad;
+
+        Widgets.Label(sb, ui, new Vector2(x, y), "Preview");
+        y += 22;
+
+        var ddRect = new Rectangle(x, y, rect.Width - pad * 2, 26);
+        y += 36;
+
+        // Draw the frame area first so the dropdown list can render on top.
+        var frameRect = new Rectangle(x, y, rect.Width - pad * 2, rect.Bottom - y - pad);
+        ui.Primitives.FillRect(sb, frameRect, new Color(34, 34, 38));
+        ui.Primitives.DrawRect(sb, frameRect, new Color(90, 90, 98));
+
+        // Dropdown drawn after the frame so its opened list isn't covered.
+        Widgets.Dropdown(sb, ui, ddRect, _playerAnimItems, ref _playerAnimIndex, ref _playerAnimDropdownOpen, ref _playerAnimDropdownScroll, maxVisible: 8);
+
+        var cfg = _playerConfig;
+        if (cfg?.Tuning is null)
+        {
+            Widgets.Label(sb, ui, new Vector2(frameRect.X + 8, frameRect.Y + 8), "(no config)", new Color(150, 150, 150));
+            return;
+        }
+
+        var anim = (PlayerAnim)Math.Clamp(_playerAnimIndex, 0, Enum.GetValues(typeof(PlayerAnim)).Length - 1);
+        var stripPath = TryGetPlayerAnimStripPath(anim);
+        if (string.IsNullOrWhiteSpace(stripPath) || !File.Exists(stripPath))
+        {
+            Widgets.Label(sb, ui, new Vector2(frameRect.X + 8, frameRect.Y + 8), "(missing animation strip)", new Color(150, 150, 150));
+            return;
+        }
+
+        var stripTex = GetOrCreatePlayerPreviewStripTexture(stripPath);
+        var (frames, fps) = GetAnimTiming(cfg.Tuning, anim);
+        frames = Math.Max(1, frames);
+        fps = Math.Max(0.1f, fps);
+
+        var t = (float)gameTime.TotalGameTime.TotalSeconds;
+        var frameIndex = (int)(t * fps) % frames;
+
+        var src = GetAnimFrameSourceRect(stripPath, stripTex, frames, frameIndex);
+
+        // Draw player scaled similarly to the game, but ensure it fits in the preview.
+        var desiredScale = Math.Max(1f, cfg.Tuning.RenderScale);
+        var maxScaleX = (frameRect.Width - 20) / (float)PlayerWidth;
+        var maxScaleY = (frameRect.Height - 20) / (float)PlayerHeight;
+        var scale = MathF.Min(desiredScale, MathF.Min(maxScaleX, maxScaleY));
+        scale = MathF.Max(1f, scale);
+
+        var dw = (int)MathF.Round(PlayerWidth * scale);
+        var dh = (int)MathF.Round(PlayerHeight * scale);
+        var dx = frameRect.X + (frameRect.Width - dw) / 2;
+        var dy = frameRect.Y + (frameRect.Height - dh) / 2;
+        var dest = new Rectangle(dx, dy, dw, dh);
+
+        sb.Draw(stripTex, dest, src, Color.White);
+
+        // Gun overlay (rect + sprite when available)
+        DrawGunOverlayInPreview(sb, ui, dest, cfg);
+    }
+
+    private Texture2D GetOrCreatePlayerPreviewStripTexture(string stripPath)
+    {
+        if (_textures is null || _gd is null)
+            return _textures!.GetOrLoad(stripPath);
+
+        // If we've already created a processed preview texture for this strip, use it.
+        if (_playerPreviewStripTextureCache.TryGetValue(stripPath, out var cached))
+            return cached;
+
+        var baseTex = _textures.GetOrLoad(stripPath);
+
+        try
+        {
+            using var img = Image.Load<Rgba32>(stripPath);
+
+            var w = img.Width;
+            var h = img.Height;
+
+            if (w <= 0 || h <= 0)
+                return baseTex;
+
+            // Border-connected color keying:
+            // - pick a background reference from the corners
+            // - flood-fill from the image edges
+            // - only pixels connected to the border and close to the bg color become transparent
+            // This avoids wiping out interior pixels that happen to be similar (e.g. whites in the sprite).
+            static int Dist(Rgba32 a, Rgba32 b)
+                => Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B);
+
+            var c0 = img[0, 0];
+            var c1 = img[w - 1, 0];
+            var c2 = img[0, h - 1];
+            var c3 = img[w - 1, h - 1];
+
+            // Choose the corner color that best represents the background.
+            var bg = c0;
+            var best = Dist(c0, c1) + Dist(c0, c2) + Dist(c0, c3);
+            var score1 = Dist(c1, c0) + Dist(c1, c2) + Dist(c1, c3);
+            if (score1 < best) { best = score1; bg = c1; }
+            var score2 = Dist(c2, c0) + Dist(c2, c1) + Dist(c2, c3);
+            if (score2 < best) { best = score2; bg = c2; }
+            var score3 = Dist(c3, c0) + Dist(c3, c1) + Dist(c3, c2);
+            if (score3 < best) { best = score3; bg = c3; }
+
+            // Tolerance in RGB manhattan distance (0..765). 60 is fairly strict but works for slightly off-white.
+            const int tol = 60;
+            bool CloseTo(Rgba32 p) => Dist(p, bg) <= tol;
+
+            var visited = new bool[w * h];
+            var isBg = new bool[w * h];
+            var q = new Queue<Point>(capacity: Math.Min(w * h, 4096));
+
+            void EnqueueIfBg(int x, int y)
+            {
+                if ((uint)x >= (uint)w || (uint)y >= (uint)h)
+                    return;
+                var idx = y * w + x;
+                if (visited[idx])
+                    return;
+                visited[idx] = true;
+                if (!CloseTo(img[x, y]))
+                    return;
+                isBg[idx] = true;
+                q.Enqueue(new Point(x, y));
+            }
+
+            // Seed with all border pixels.
+            for (var x = 0; x < w; x++)
+            {
+                EnqueueIfBg(x, 0);
+                EnqueueIfBg(x, h - 1);
+            }
+            for (var y = 0; y < h; y++)
+            {
+                EnqueueIfBg(0, y);
+                EnqueueIfBg(w - 1, y);
+            }
+
+            // Flood fill.
+            while (q.Count > 0)
+            {
+                var p = q.Dequeue();
+                EnqueueIfBg(p.X - 1, p.Y);
+                EnqueueIfBg(p.X + 1, p.Y);
+                EnqueueIfBg(p.X, p.Y - 1);
+                EnqueueIfBg(p.X, p.Y + 1);
+            }
+
+            var total = w * h;
+            var data = new Color[total];
+            for (var py = 0; py < h; py++)
+            {
+                for (var px = 0; px < w; px++)
+                {
+                    var idx = py * w + px;
+                    var p = img[px, py];
+                    if (isBg[idx])
+                    {
+                        data[idx] = new Color((byte)0, (byte)0, (byte)0, (byte)0);
+                    }
+                    else
+                    {
+                        data[idx] = new Color(p.R, p.G, p.B, p.A);
+                    }
+                }
+            }
+
+            var tex = new Texture2D(_gd, img.Width, img.Height, false, SurfaceFormat.Color);
+            tex.SetData(data);
+            _playerPreviewStripTextureCache[stripPath] = tex;
+            return tex;
+        }
+        catch
+        {
+            return baseTex;
+        }
+    }
+
+    private Rectangle GetAnimFrameSourceRect(string stripPath, Texture2D stripTex, int requiredFrames, int frameIndex)
+    {
+        if (string.IsNullOrWhiteSpace(stripPath))
+            return new Rectangle(0, 0, Math.Max(1, stripTex.Width), Math.Max(1, stripTex.Height));
+
+        if (!_animStripCache.TryGetValue(stripPath, out var cache) || cache.Crops.Length == 0)
+        {
+            cache = BuildAnimStripCache(stripPath, stripTex, requiredFrames);
+            _animStripCache[stripPath] = cache;
+        }
+
+        var idx = cache.Crops.Length > 0 ? Math.Abs(frameIndex) % cache.Crops.Length : 0;
+        var r = cache.Crops.Length > 0 ? cache.Crops[idx] : new Rectangle(0, 0, stripTex.Width, stripTex.Height);
+        if (r.Width <= 0 || r.Height <= 0)
+            return new Rectangle(0, 0, Math.Max(1, stripTex.Width), Math.Max(1, stripTex.Height));
+        return r;
+    }
+
+    private static AnimStripCache BuildAnimStripCache(string stripPath, Texture2D stripTex, int requiredFrames)
+    {
+        var cache = new AnimStripCache();
+
+        try
+        {
+            using var img = Image.Load<Rgba32>(stripPath);
+            requiredFrames = Math.Max(1, requiredFrames);
+
+            // These sprite strips are authored as 1-row horizontal strips (e.g. 1024x128).
+            // Prefer inferring frame width from strip height so slicing is stable regardless of tuning counts.
+            var w = img.Width;
+            var h = img.Height;
+            var frameH = Math.Max(1, h);
+
+            var frameW = (h > 0 && (w % h) == 0)
+                ? h
+                : ((h % 2 == 0 && (w % (h / 2)) == 0) ? (h / 2) : Math.Max(1, w / requiredFrames));
+
+            frameW = Math.Clamp(frameW, 1, Math.Max(1, w));
+            var cols = Math.Max(1, w / frameW);
+            var rows = Math.Max(1, h / frameH);
+            var totalFrames = Math.Clamp(cols * rows, 1, 256);
+
+            cache.FrameW = frameW;
+            cache.FrameH = frameH;
+            cache.Cols = cols;
+
+            var crops = new Rectangle[totalFrames];
+
+            for (var i = 0; i < totalFrames; i++)
+            {
+                var tx = (i % cols) * frameW;
+                var ty = (i / cols) * frameH;
+                var tw = Math.Min(frameW, img.Width - tx);
+                var th = Math.Min(frameH, img.Height - ty);
+                if (tw <= 0 || th <= 0)
+                {
+                    crops[i] = new Rectangle(0, 0, Math.Min(frameW, img.Width), Math.Min(frameH, img.Height));
+                    continue;
+                }
+
+                crops[i] = new Rectangle(tx, ty, tw, th);
+            }
+
+            cache.Crops = crops;
+        }
+        catch
+        {
+            cache.FrameW = Math.Max(1, stripTex.Width);
+            cache.FrameH = Math.Max(1, stripTex.Height);
+            cache.Cols = 1;
+            cache.Crops = new[] { new Rectangle(0, 0, Math.Max(1, stripTex.Width), Math.Max(1, stripTex.Height)) };
+        }
+
+        return cache;
+    }
+
+    private void DrawGunOverlayInPreview(SpriteBatch sb, UiContext ui, Rectangle playerDest, PlayerConfigFile cfg)
+    {
+        if (cfg.Tuning is null)
+            return;
+
+        var scale = Math.Max(1f, cfg.Tuning.RenderScale);
+        var maxScaleX = playerDest.Width / (float)PlayerWidth;
+        var maxScaleY = playerDest.Height / (float)PlayerHeight;
+        scale = MathF.Min(scale, MathF.Min(maxScaleX, maxScaleY));
+        scale = MathF.Max(1f, scale);
+
+        var anchorX = Math.Clamp(cfg.Tuning.GunAnchorX, 0, PlayerWidth);
+        var anchorY = Math.Clamp(cfg.Tuning.GunAnchorY, 0, PlayerHeight);
+        var gunW = Math.Max(1, cfg.Tuning.GunNominalWidth);
+        var gunH = Math.Max(1, cfg.Tuning.GunNominalHeight);
+
+        var gunRect = new Rectangle(
+            (int)MathF.Round(playerDest.X + anchorX * scale),
+            (int)MathF.Round(playerDest.Y + anchorY * scale),
+            (int)MathF.Round(gunW * scale),
+            (int)MathF.Round(gunH * scale));
+
+        // Drag to move gun anchor.
+        if (_input.LeftPressed && gunRect.Contains(_input.MousePosition))
+        {
+            _draggingGunAnchor = true;
+            _gunDragOffset = new Point(_input.MousePosition.X - gunRect.X, _input.MousePosition.Y - gunRect.Y);
+            ui.FocusedControl = gunRect;
+        }
+
+        if (_draggingGunAnchor)
+        {
+            if (_input.LeftDown)
+            {
+                var mx = _input.MousePosition.X - _gunDragOffset.X;
+                var my = _input.MousePosition.Y - _gunDragOffset.Y;
+
+                var newAnchorX = (int)MathF.Round((mx - playerDest.X) / scale);
+                var newAnchorY = (int)MathF.Round((my - playerDest.Y) / scale);
+
+                newAnchorX = Math.Clamp(newAnchorX, 0, PlayerWidth);
+                newAnchorY = Math.Clamp(newAnchorY, 0, PlayerHeight);
+
+                if (newAnchorX != cfg.Tuning.GunAnchorX || newAnchorY != cfg.Tuning.GunAnchorY)
+                {
+                    cfg.Tuning.GunAnchorX = newAnchorX;
+                    cfg.Tuning.GunAnchorY = newAnchorY;
+                    _tuningBuffers[nameof(PlayerTuningConfig.GunAnchorX)] = newAnchorX.ToString(CultureInfo.InvariantCulture);
+                    _tuningBuffers[nameof(PlayerTuningConfig.GunAnchorY)] = newAnchorY.ToString(CultureInfo.InvariantCulture);
+                    _playerEditorDirty = true;
+                }
+            }
+
+            if (_input.LeftReleased)
+                _draggingGunAnchor = false;
+        }
+
+        ui.Primitives.DrawRect(sb, gunRect, _draggingGunAnchor ? new Color(255, 230, 120) : new Color(200, 200, 210), 2);
+
+        // Draw gun sprite if configured.
+        if (_playerConfig?.Guns is { Count: > 0 } guns)
+        {
+            var idx = Math.Clamp(_playerGunIndex, 0, guns.Count - 1);
+            var gun = guns[idx];
+            if (!string.IsNullOrWhiteSpace(gun.Path))
+            {
+                var gunAbs = ResolveConfiguredContentPath(gun.Path);
+                if (!string.IsNullOrWhiteSpace(gunAbs) && File.Exists(gunAbs) && _textures is not null)
+                {
+                    var gunTex = _textures.GetOrLoad(gunAbs);
+                    sb.Draw(gunTex, gunRect, Color.White);
+                }
+            }
+        }
+    }
+
+    private Rectangle DrawPlayerEditorFieldsNonTuning(SpriteBatch sb, UiContext ui, Rectangle rect)
+    {
+        ui.Primitives.FillRect(sb, rect, new Color(22, 22, 26));
+        ui.Primitives.DrawRect(sb, rect, new Color(60, 60, 66));
+
+        var pad = 10;
+        var x = (float)(rect.X + pad);
+        var y = (float)(rect.Y + pad);
+        var labelColor = new Color(220, 220, 220);
+
+        var cfg = _playerConfig;
+        if (cfg is null)
+        {
+            Widgets.Label(sb, ui, new Vector2(x, rect.Y + pad), "(no config loaded)", new Color(150, 150, 150));
+            return Rectangle.Empty;
+        }
+
+        // Basic
+        Widgets.Label(sb, ui, new Vector2(x, y), "Progress", labelColor);
+        y += 26;
+
+        y = DrawIntField(sb, ui, x, y, "LifePoints", ref _lifePointsBuf, v => { cfg.LifePoints = Math.Clamp(v, 0, 999); _playerEditorDirty = true; });
+        y = DrawIntField(sb, ui, x, y, "Lives", ref _livesBuf, v => { cfg.Lives = Math.Clamp(v, 0, 999); _playerEditorDirty = true; });
+        y += 10;
+
+        ui.Primitives.FillRect(sb, new Rectangle(rect.X + pad, (int)y, rect.Width - pad * 2, 1), new Color(60, 60, 66));
+        y += 14;
+
+        // Guns
+        Widgets.Label(sb, ui, new Vector2(x, y), "Guns", labelColor);
+        y += 22;
+
+        if (cfg.Guns == null)
+            cfg.Guns = new List<PlayerGunConfig>();
+
+        var gunNames = cfg.Guns.Count == 0
+            ? new List<string> { "(none)" }
+            : cfg.Guns.Select((g, i) => string.IsNullOrWhiteSpace(g.Name) ? $"Gun {i + 1}" : g.Name).ToList();
+
+        var gunDdRect = new Rectangle((int)x, (int)y, rect.Width - pad * 2, 26);
+        var gunIndexLocal = _playerGunIndex;
+        Widgets.Dropdown(sb, ui, gunDdRect, gunNames, ref gunIndexLocal, ref _playerGunDropdownOpen, ref _playerGunDropdownScroll, maxVisible: 8);
+        if (gunIndexLocal != _playerGunIndex)
+        {
+            _playerGunIndex = gunIndexLocal;
+            SyncPlayerEditorBuffersFromConfig();
+        }
+        y += 36;
+
+        if (cfg.Guns.Count > 0)
+        {
+            var g = cfg.Guns[Math.Clamp(_playerGunIndex, 0, cfg.Guns.Count - 1)];
+
+            y = DrawTextField(sb, ui, x, y, "Name", ref _gunNameBuf, s => { g.Name = s; _playerEditorDirty = true; });
+            y = DrawFloatField(sb, ui, x, y, "FireRate", ref _gunFireRateBuf, f => { g.FireRate = f; _playerEditorDirty = true; });
+
+            // Enabled checkbox
+            var enabledRect = new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24);
+            var newEnabled = Widgets.Checkbox(sb, ui, enabledRect, "Enabled", _gunEnabledBuf, enabled: true);
+            if (newEnabled != _gunEnabledBuf)
+            {
+                _gunEnabledBuf = newEnabled;
+                g.Enabled = newEnabled;
+                _playerEditorDirty = true;
+            }
+            y += 30;
+
+            // Path + pick button
+            Widgets.Label(sb, ui, new Vector2(x, y + 6), "Sprite");
+            var pathRect = new Rectangle((int)(x + 70), (int)y, rect.Width - pad * 2 - 70 - 74, 26);
+            Widgets.TextBox(sb, ui, pathRect, ref _gunPathBuf, out var committed, enabled: true);
+            if (committed)
+            {
+                g.Path = _gunPathBuf;
+                _playerEditorDirty = true;
+            }
+
+            var pickRect = new Rectangle(pathRect.Right + 6, pathRect.Y, 68, 26);
+            if (Widgets.Button(sb, ui, pickRect, "Pick", enabled: true))
+            {
+                if (FilePicker.TryPickPng(_paths.ContentRoot, out var picked) && !string.IsNullOrWhiteSpace(picked))
+                {
+                    if (TryMakePathRelativeToContentRoot(picked, out var rel))
+                    {
+                        _gunPathBuf = rel;
+                        g.Path = rel;
+                        _playerEditorDirty = true;
+                    }
+                    else
+                    {
+                        ShowToast("Pick a file inside the Content root", new Color(255, 220, 200));
+                    }
+                }
+            }
+
+            y += 34;
+        }
+        else
+        {
+            Widgets.Label(sb, ui, new Vector2(x, y), "(No guns in config)", new Color(150, 150, 150));
+            y += 24;
+        }
+
+        y += 6;
+        ui.Primitives.FillRect(sb, new Rectangle(rect.X + pad, (int)y, rect.Width - pad * 2, 1), new Color(60, 60, 66));
+        y += 14;
+
+        // Tuning
+        Widgets.Label(sb, ui, new Vector2(x, y), "Tuning", labelColor);
+        y += 26;
+
+        var tuningRect = new Rectangle(rect.X + pad, (int)y, rect.Width - pad * 2, rect.Bottom - (int)y - pad);
+        ui.Primitives.FillRect(sb, tuningRect, new Color(34, 34, 38));
+        ui.Primitives.DrawRect(sb, tuningRect, new Color(90, 90, 98));
+
+        if (_input.ScrollWheelDelta != 0 && _input.IsMouseOver(tuningRect))
+        {
+            _playerEditorTuningScrollY -= Math.Sign(_input.ScrollWheelDelta) * 28;
+        }
+
+        return tuningRect;
+    }
+
+    private void DrawPlayerEditorTuningScrollable(SpriteBatch sb, UiContext ui, Rectangle tuningRect, PlayerConfigFile cfg)
+    {
+        var pad = 8;
+        var x = (float)(tuningRect.X + pad);
+        var y = (float)(tuningRect.Y + pad - _playerEditorTuningScrollY);
+
+        cfg.Tuning ??= new PlayerTuningConfig();
+        foreach (var prop in GetTuningEditableProperties())
+        {
+            if (!_tuningBuffers.TryGetValue(prop.Name, out var buf))
+            {
+                buf = prop.GetValue(cfg.Tuning)?.ToString() ?? string.Empty;
+                _tuningBuffers[prop.Name] = buf;
+            }
+
+            var local = buf;
+
+            Widgets.Label(sb, ui, new Vector2(x, y), prop.Name);
+            var inputRect = new Rectangle(tuningRect.X + pad, (int)(y + 18), tuningRect.Width - pad * 2, 26);
+            Widgets.TextBox(sb, ui, inputRect, ref local, out var committed, enabled: true);
+
+            if (committed)
+            {
+                if (prop.PropertyType == typeof(int))
+                {
+                    if (int.TryParse(local, NumberStyles.Integer, CultureInfo.InvariantCulture, out var iv) || int.TryParse(local, out iv))
+                    {
+                        prop.SetValue(cfg.Tuning, iv);
+                        _playerEditorDirty = true;
+                    }
+                }
+                else
+                {
+                    if (float.TryParse(local, NumberStyles.Float, CultureInfo.InvariantCulture, out var fv) || float.TryParse(local, out fv))
+                    {
+                        prop.SetValue(cfg.Tuning, fv);
+                        _playerEditorDirty = true;
+                    }
+                }
+            }
+
+            _tuningBuffers[prop.Name] = local;
+            y += 52;
+        }
+
+        var contentHeight = (y + _playerEditorTuningScrollY) - (tuningRect.Y + pad);
+        var visibleHeight = tuningRect.Height - pad * 2;
+        var maxScroll = (int)Math.Max(0, Math.Ceiling(contentHeight - visibleHeight));
+        _playerEditorTuningScrollY = Math.Clamp(_playerEditorTuningScrollY, 0, maxScroll);
+    }
+
+    private float DrawIntField(SpriteBatch sb, UiContext ui, float x, float y, string label, ref string buffer, Action<int> onCommit)
+    {
+        Widgets.Label(sb, ui, new Vector2(x, y + 6), label);
+        var rect = new Rectangle((int)(x + 160), (int)y, 140, 26);
+        Widgets.TextBox(sb, ui, rect, ref buffer, out var committed, enabled: true);
+        if (committed && int.TryParse(buffer, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v))
+            onCommit(v);
+        else if (committed && int.TryParse(buffer, out v))
+            onCommit(v);
+        return y + 32;
+    }
+
+    private float DrawFloatField(SpriteBatch sb, UiContext ui, float x, float y, string label, ref string buffer, Action<float> onCommit)
+    {
+        Widgets.Label(sb, ui, new Vector2(x, y + 6), label);
+        var rect = new Rectangle((int)(x + 160), (int)y, 140, 26);
+        Widgets.TextBox(sb, ui, rect, ref buffer, out var committed, enabled: true);
+        if (committed && float.TryParse(buffer, NumberStyles.Float, CultureInfo.InvariantCulture, out var v))
+            onCommit(v);
+        else if (committed && float.TryParse(buffer, out v))
+            onCommit(v);
+        return y + 32;
+    }
+
+    private float DrawTextField(SpriteBatch sb, UiContext ui, float x, float y, string label, ref string buffer, Action<string> onCommit)
+    {
+        Widgets.Label(sb, ui, new Vector2(x, y + 6), label);
+        var rect = new Rectangle((int)(x + 160), (int)y, 240, 26);
+        Widgets.TextBox(sb, ui, rect, ref buffer, out var committed, enabled: true);
+        if (committed)
+            onCommit(buffer);
+        return y + 32;
+    }
+
+    private (int frames, float fps) GetAnimTiming(PlayerTuningConfig tuning, PlayerAnim anim)
+    {
+        return anim switch
+        {
+            PlayerAnim.Idle => (tuning.IdleFrameCount, tuning.IdleFps),
+            PlayerAnim.Walk => (tuning.LocomotionFrameCount, tuning.WalkFps),
+            PlayerAnim.Run => (tuning.LocomotionFrameCount, tuning.RunFps),
+            PlayerAnim.Jump => (tuning.JumpFrameCount, tuning.JumpFps),
+            PlayerAnim.Attack => (tuning.ShootFrameCount, tuning.ShootFps),
+            PlayerAnim.Dead => (tuning.DeathFrameCount, tuning.DeathFps),
+            _ => (4, 8f)
+        };
+    }
+
+    private string? TryGetPlayerAnimStripPath(PlayerAnim anim)
+    {
+        var dir = Path.Combine(_paths.ContentRoot, "Player", "Sprites");
+        var file = anim switch
+        {
+            PlayerAnim.Idle => "Idle.png",
+            PlayerAnim.Walk => "Walk.png",
+            PlayerAnim.Run => "Run.png",
+            PlayerAnim.Jump => "Jump.png",
+            PlayerAnim.Attack => "Attack.png",
+            PlayerAnim.Dead => "Dead.png",
+            _ => "Idle.png"
+        };
+        return Path.Combine(dir, file);
+    }
+
+    private static (int frameW, int frameH, int cols) DetectStripLayout(Texture2D tex, int requiredFrames)
+    {
+        var w = Math.Max(1, tex.Width);
+        var h = Math.Max(1, tex.Height);
+        requiredFrames = Math.Max(1, requiredFrames);
+
+        // Candidate A: square frames (H x H)
+        var frameWA = h;
+        var colsA = frameWA > 0 ? Math.Max(1, w / frameWA) : 1;
+
+        // Candidate B: tall frames (H/2 x H)
+        var frameWB = Math.Max(1, h / 2);
+        var colsB = Math.Max(1, w / frameWB);
+
+        // Candidate C: force requiredFrames columns
+        var frameWC = Math.Max(1, w / requiredFrames);
+        var colsC = requiredFrames;
+
+        float Score(int frameW, int cols)
+        {
+            var frames = Math.Max(1, cols);
+            var penaltyFrames = MathF.Abs(frames - requiredFrames) * 10f;
+            var aspect = frameW / (float)h;
+            var penaltyAspect = MathF.Min(MathF.Abs(aspect - 1f), MathF.Abs(aspect - 0.5f));
+            return penaltyFrames + penaltyAspect;
+        }
+
+        var best = (frameW: frameWA, frameH: h, cols: colsA);
+        var bestScore = Score(frameWA, colsA);
+
+        var scoreB = Score(frameWB, colsB);
+        if (scoreB < bestScore)
+        {
+            best = (frameWB, h, colsB);
+            bestScore = scoreB;
+        }
+
+        var scoreC = Score(frameWC, colsC);
+        if (scoreC < bestScore)
+        {
+            best = (frameWC, h, colsC);
+        }
+
+        // Clamp to texture bounds.
+        best.frameW = Math.Clamp(best.frameW, 1, w);
+        best.frameH = Math.Clamp(best.frameH, 1, h);
+        best.cols = Math.Clamp(best.cols, 1, Math.Max(1, w / best.frameW));
+        return best;
+    }
+
+    private string ResolveConfiguredContentPath(string configured)
+    {
+        if (string.IsNullOrWhiteSpace(configured))
+            return configured;
+
+        if (Path.IsPathRooted(configured))
+            return configured;
+
+        var normalized = configured.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
+        return Path.Combine(_paths.ContentRoot, normalized);
+    }
+
+    private bool TryMakePathRelativeToContentRoot(string absolutePath, out string relative)
+    {
+        relative = string.Empty;
+        try
+        {
+            var root = _paths.ContentRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var abs = Path.GetFullPath(absolutePath);
+            if (!abs.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var rel = Path.GetRelativePath(_paths.ContentRoot, abs);
+            rel = rel.Replace('\\', '/');
+            relative = rel;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private void DrawCanvas(SpriteBatch sb, UiContext ui, Rectangle rect)
@@ -2058,6 +2994,10 @@ public sealed class EditorApp : IDisposable
 
     public void Dispose()
     {
+        foreach (var kvp in _playerPreviewStripTextureCache)
+            kvp.Value.Dispose();
+        _playerPreviewStripTextureCache.Clear();
+
         _textures?.Dispose();
         _primitives?.Dispose();
     }
