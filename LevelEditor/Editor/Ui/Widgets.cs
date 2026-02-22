@@ -175,7 +175,9 @@ public static class Widgets
             else if (hovered)
                 ui.Primitives.FillRect(sb, itemRect, new Color(50, 50, 56));
 
-            sb.DrawString(ui.Font, items[i], new Vector2(itemRect.X + 6, itemRect.Y + 3), new Color(230, 230, 230));
+            var maxTextWidth = Math.Max(1, itemRect.Width - 12);
+            var label = Ellipsize(ui, items[i], maxTextWidth);
+            sb.DrawString(ui.Font, label, new Vector2(itemRect.X + 6, itemRect.Y + 3), new Color(230, 230, 230));
 
             if (ui.Input.LeftPressed && hovered)
                 selectedIndex = i;
@@ -184,6 +186,44 @@ public static class Widgets
         }
 
         return selectedIndex;
+    }
+
+    private static string Ellipsize(UiContext ui, string text, int maxWidth)
+    {
+        text ??= string.Empty;
+        if (maxWidth <= 1)
+        {
+            return string.Empty;
+        }
+
+        if (ui.Measure(text).X <= maxWidth)
+        {
+            return text;
+        }
+
+        const string ellipsis = "...";
+        if (ui.Measure(ellipsis).X > maxWidth)
+        {
+            return string.Empty;
+        }
+
+        var lo = 0;
+        var hi = text.Length;
+        while (lo < hi)
+        {
+            var mid = (lo + hi + 1) / 2;
+            var candidate = text[..mid] + ellipsis;
+            if (ui.Measure(candidate).X <= maxWidth)
+            {
+                lo = mid;
+            }
+            else
+            {
+                hi = mid - 1;
+            }
+        }
+
+        return text[..lo] + ellipsis;
     }
 
     public static bool Dropdown(SpriteBatch sb, UiContext ui, Rectangle rect, IReadOnlyList<string> items, ref int selectedIndex, ref bool open, ref int scroll, int maxVisible = 10)

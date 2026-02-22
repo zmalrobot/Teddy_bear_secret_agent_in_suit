@@ -635,7 +635,12 @@ public sealed class EditorApp : IDisposable
         Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), "Tiles");
         y += 24;
 
-        var tilesRect = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, (rect.Height - pad * 3) / 2 - 20);
+        // Allocate list heights based on remaining space (player section already consumed some of the panel).
+        // This prevents the tiles/objects lists from overflowing past the bottom of the left panel.
+        var availableForLists = rect.Bottom - y - pad;
+        var reservedBetweenLists = pad + 24; // padding + "Objects" label height
+        var tilesHeight = Math.Max(60, (availableForLists - reservedBetweenLists) / 2);
+        var tilesRect = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, tilesHeight);
         var tileNames = _tileAssets.Select(a => a.RelativeTexturePath).ToList();
         var newIndex = Widgets.ListBox(sb, ui, tilesRect, tileNames, _tileAssetIndex, scroll: ref _tileScroll, itemHeight: 22);
         if (newIndex != _tileAssetIndex)
