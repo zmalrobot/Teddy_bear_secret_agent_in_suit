@@ -87,6 +87,12 @@ public sealed class PlacedEnemyConfig
     public int Lives { get; set; }
 
     public LevelPositionConfig Position { get; set; } = new();
+
+    /// <summary>
+    /// Editor-authored collider in pixel-art units. Used by runtime as the enemy hitbox.
+    /// Optional for older level files.
+    /// </summary>
+    public LevelColliderConfig? Collider { get; set; }
 }
 
 public sealed class LevelPositionConfig

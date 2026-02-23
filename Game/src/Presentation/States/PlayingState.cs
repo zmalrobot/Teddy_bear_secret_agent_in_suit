@@ -438,8 +438,32 @@ public sealed class PlayingState : IGameState
             }
 
             // Level is authored in pixel-art units; runtime uses scaled pixels.
-            var worldPos = new Vector2(cfg.Position.X, cfg.Position.Y) * WorldRenderScale;
+            // Prefer the authored collider top-left as spawn (it is kept in sync with Position by the editor).
+            var spawnAuthor = new Vector2(cfg.Position.X, cfg.Position.Y);
+            if (cfg.Collider != null && cfg.Collider.Width > 0 && cfg.Collider.Height > 0)
+            {
+                spawnAuthor = new Vector2(cfg.Collider.X, cfg.Collider.Y);
+            }
+
+            var worldPos = spawnAuthor * WorldRenderScale;
             var enemy = _enemyFactory.Create(cfg.EnemyId, worldPos, cfg.Type, cfg.Name, cfg.IsBoss, cfg.FireRate, cfg.Health, cfg.Lives);
+
+            // Apply authored collider as enemy hitbox override (scaled into world pixels).
+            // This makes runtime collisions/damage reflect LevelEditor configuration.
+            if (cfg.Collider != null && cfg.Collider.Width > 0 && cfg.Collider.Height > 0)
+            {
+                var c = cfg.Collider;
+                var worldRect = new Rectangle(
+                    (int)MathF.Round(c.X * WorldRenderScale),
+                    (int)MathF.Round(c.Y * WorldRenderScale),
+                    (int)MathF.Round(c.Width * WorldRenderScale),
+                    (int)MathF.Round(c.Height * WorldRenderScale));
+
+                if (worldRect.Width > 0 && worldRect.Height > 0)
+                {
+                    enemy.SetAuthoredHitbox(worldRect);
+                }
+            }
             enemies.Add(enemy);
         }
 

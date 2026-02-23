@@ -24,6 +24,10 @@ public abstract class Enemy : Entity
     private bool _isDying;
     private bool _justDefeated;
 
+    // Optional hitbox override authored in the LevelEditor.
+    // Stored as a local-space rectangle (offset from Position), so it moves with the enemy.
+    private Rectangle? _authoredHitboxLocal;
+
     protected Enemy(Texture2D texture, Vector2 position, Func<Vector2> playerPositionProvider, IBulletFactory bulletFactory, int health = 3)
         : base(texture, position)
     {
@@ -92,6 +96,16 @@ public abstract class Enemy : Entity
     {
         get
         {
+            if (_authoredHitboxLocal.HasValue)
+            {
+                var local = _authoredHitboxLocal.Value;
+                return new Rectangle(
+                    (int)Position.X + local.X,
+                    (int)Position.Y + local.Y,
+                    local.Width,
+                    local.Height);
+            }
+
             if (Animator != null && Animator.CurrentFrame != Rectangle.Empty)
             {
                 return new Rectangle(
@@ -107,6 +121,24 @@ public abstract class Enemy : Entity
                 (int)(Texture.Width * RenderScale),
                 (int)(Texture.Height * RenderScale));
         }
+    }
+
+    /// <summary>
+    /// Applies a world-space hitbox authored by the LevelEditor.
+    /// The box is converted to a local-space rectangle so it tracks this enemy as it moves.
+    /// </summary>
+    public void SetAuthoredHitbox(Rectangle worldHitbox)
+    {
+        if (worldHitbox.Width <= 0 || worldHitbox.Height <= 0)
+        {
+            _authoredHitboxLocal = null;
+            return;
+        }
+
+        // Convert world-space hitbox into local-space offset from Position.
+        var offsetX = worldHitbox.X - (int)Position.X;
+        var offsetY = worldHitbox.Y - (int)Position.Y;
+        _authoredHitboxLocal = new Rectangle(offsetX, offsetY, worldHitbox.Width, worldHitbox.Height);
     }
 
     public override void Draw(SpriteBatch spriteBatch)
@@ -175,10 +207,13 @@ public abstract class Enemy : Entity
 
         // Keep grounded enemies on the floor.
         var box = BoundingBox;
-        var bottomY = Position.Y + box.Height;
+        var bottomY = box.Bottom;
         if (bottomY >= FloorY)
         {
-            Position = new Vector2(Position.X, FloorY - box.Height);
+            // BoundingBox may be offset from Position when authored hitboxes are used.
+            // Snap Position so the box bottom aligns to FloorY.
+            var offsetY = box.Y - (int)Position.Y;
+            Position = new Vector2(Position.X, FloorY - box.Height - offsetY);
             Velocity = new Vector2(Velocity.X, 0f);
         }
     }
