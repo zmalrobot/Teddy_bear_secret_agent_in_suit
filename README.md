@@ -159,6 +159,31 @@ dotnet run --project .\Game\Game.csproj
 dotnet watch run --project .\Game.sln
 ```
 
+### Linux notes
+
+This repo supports Linux via the DesktopGL (OpenGL) build only.
+
+- **Run on Linux (dev):** `dotnet run --project ./Game/Game.csproj`
+- **Build/publish on Linux:** `./build.sh`
+  - Publishes to `./publish/linux`
+  - Outputs a runnable game binary at `./publish/linux/Game`
+  - Also publishes `./publish/linux/Launcher`
+
+Important:
+
+- Building `Game.sln` on Linux is not expected to work because it includes Windows-only projects:
+  - `GameDx` (`net8.0-windows`, WindowsDX)
+  - `LevelEditor` (`net8.0-windows`, WinForms)
+- On Linux, build/publish **only** the DesktopGL game project (`Game/Game.csproj`) and optionally the cross-platform launcher.
+
+#### Rendering + software fallback
+
+- Linux uses **OpenGL (DesktopGL)**.
+- If the game cannot create a hardware-accelerated OpenGL context, it will relaunch once with Mesa software rendering forced.
+- You can also explicitly select the **Software** renderer in settings; on Linux this forces software OpenGL via:
+  - `LIBGL_ALWAYS_SOFTWARE=1`
+  - `MESA_LOADER_DRIVER_OVERRIDE=llvmpipe`
+
 ### Projects overview
 
 - `Game` (DesktopGL, `net8.0`): main OpenGL build.

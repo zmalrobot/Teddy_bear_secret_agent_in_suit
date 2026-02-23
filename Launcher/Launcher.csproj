@@ -18,6 +18,6 @@
     <ApplicationIcon>$(GeneratedAppIconIco)</ApplicationIcon>
   </PropertyGroup>
   <Target Name="GenerateAppIcon" BeforeTargets="CoreCompile;CreateAppHost" Inputs="$(GeneratedAppIconPng)" Outputs="$(GeneratedAppIconIco)">
-    <Exec Command="dotnet run --project &quot;$(MSBuildProjectDirectory)\..\Build\Tools\PngToIco\PngToIco.csproj&quot; -c $(Configuration) -- &quot;$(GeneratedAppIconPng)&quot; &quot;$(GeneratedAppIconIco)&quot;" />
+    <Exec Command="dotnet run --project &quot;$(MSBuildProjectDirectory)/../Tools/PngToIco/PngToIco.csproj&quot; -c $(Configuration) -- &quot;$(GeneratedAppIconPng)&quot; &quot;$(GeneratedAppIconIco)&quot;" />
   </Target>
 </Project>
