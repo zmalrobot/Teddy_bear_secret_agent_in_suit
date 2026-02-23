@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using BlipBlopClone.Core;
-using BlipBlopClone.Core.Player;
+using Common.Player;
 
 namespace BlipBlopClone.Content;
 
@@ -81,12 +81,5 @@ public static class PlayerConfigCatalog
             _guns = new List<PlayerGunConfig>();
             _tuning = new PlayerTuningConfig();
         }
-    }
-
-    private sealed class PlayerConfigFile
-    {
-        public List<PlayerGunConfig> Guns { get; set; } = new();
-
-        public PlayerTuningConfig? Tuning { get; set; }
     }
 }

@@ -7,6 +7,7 @@ using BlipBlopClone.Core.Levels;
 using Microsoft.Xna.Framework;
 using BlipBlopClone.Core;
 using BlipBlopClone.Services.Diagnostics;
+using Common.Player;
 
 namespace BlipBlopClone.Core.Player;
 

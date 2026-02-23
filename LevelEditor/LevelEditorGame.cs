@@ -6,6 +6,8 @@ using Microsoft.Xna.Framework.Input;
 using System;
 using System.IO;
 using System.Windows.Forms;
+using Common.Graphics;
+using Common.Platform.Windows;
 
 namespace KillTheBrainrot.LevelEditor;
 
@@ -50,7 +52,7 @@ public sealed class LevelEditorGame : Game
         base.Initialize();
         Window.Title = "Teddy bear secret agent in suit - Game editor";
         TryPositionWindowOnCursorMonitor();
-        BlipBlopClone.Services.Platform.WindowsNativeWindowIcon.TryApplyFromExe(Window);
+        WindowsNativeWindowIcon.TryApplyFromExe(Window);
         _app.Initialize(Window);
     }
 
@@ -94,7 +96,7 @@ public sealed class LevelEditorGame : Game
         TryInitStartupGif();
         TryInitStartupIcon();
 
-        BlipBlopClone.Services.Platform.WindowsNativeWindowIcon.TryApplyFromExe(Window);
+        WindowsNativeWindowIcon.TryApplyFromExe(Window);
     }
 
     protected override void Update(GameTime gameTime)

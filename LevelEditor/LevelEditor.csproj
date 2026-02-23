@@ -25,7 +25,7 @@
     <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="..\Game\src\Services\Platform\WindowsNativeWindowIcon.cs" Link="Services\Platform\WindowsNativeWindowIcon.cs" />
+    <ProjectReference Include="..\Common\Common.csproj" />
   </ItemGroup>
   <!-- Do NOT copy the game's Content/ folder during build; the editor can point at an external Content root.
        Still include it on publish to keep packaged builds self-contained when desired. -->

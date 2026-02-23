@@ -8,6 +8,8 @@ using BlipBlopClone.Content;
 using BlipBlopClone.Core.Player;
 using BlipBlopClone.Services.Diagnostics;
 using System;
+using Common.Graphics;
+using Common.Player;
 
 namespace BlipBlopClone.Presentation.States;
 

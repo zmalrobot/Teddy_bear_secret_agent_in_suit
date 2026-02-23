@@ -7,6 +7,7 @@ using BlipBlopClone.Presentation.UI;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Services.Diagnostics;
+using Common.Graphics;
 
 namespace BlipBlopClone.Presentation.States;
 

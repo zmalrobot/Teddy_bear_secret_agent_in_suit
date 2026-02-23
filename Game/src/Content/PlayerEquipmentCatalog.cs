@@ -5,6 +5,7 @@ using System.Linq;
 using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Core;
 using BlipBlopClone.Core.Player;
+using Common.Player;
 
 namespace BlipBlopClone.Content;
 

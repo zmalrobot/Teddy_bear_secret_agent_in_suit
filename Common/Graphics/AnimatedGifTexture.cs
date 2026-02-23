@@ -4,7 +4,7 @@ using Microsoft.Xna.Framework.Graphics;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 
-namespace KillTheBrainrot.LevelEditor;
+namespace Common.Graphics;
 
 public sealed class AnimatedGifTexture : IDisposable
 {
@@ -44,6 +44,7 @@ public sealed class AnimatedGifTexture : IDisposable
             _frames.Add(texture);
 
             // Keep animation timing simple and robust: use a small fixed frame duration.
+            // (ImageSharp GIF delay metadata APIs vary across versions.)
             _durationsSeconds.Add(0.1f);
         }
 

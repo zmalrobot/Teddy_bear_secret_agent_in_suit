@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.Xna.Framework;
 
-namespace BlipBlopClone.Services.Platform;
+namespace Common.Platform.Windows;
 
 public static class WindowsNativeWindowIcon
 {

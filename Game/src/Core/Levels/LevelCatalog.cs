@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using BlipBlopClone.Core.Player;
 using BlipBlopClone.Services.Diagnostics;
+using Common.Player;
 
 namespace BlipBlopClone.Core.Levels;
 

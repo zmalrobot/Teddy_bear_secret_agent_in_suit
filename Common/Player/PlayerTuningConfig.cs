@@ -1,6 +1,6 @@
 using System;
 
-namespace BlipBlopClone.Core.Player;
+namespace Common.Player;
 
 public sealed class PlayerTuningConfig
 {

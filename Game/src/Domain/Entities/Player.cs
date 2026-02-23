@@ -7,6 +7,7 @@ using BlipBlopClone.Core.Player;
 using BlipBlopClone.Domain.Factories;
 using BlipBlopClone.Domain.PowerUps;
 using BlipBlopClone.Services.Diagnostics;
+using Common.Player;
 
 namespace BlipBlopClone.Domain.Entities;
 

@@ -14,6 +14,7 @@ using BlipBlopClone.Core.Levels;
 using BlipBlopClone.Core.Player;
 using BlipBlopClone.Services.Diagnostics;
 using BlipBlopClone.Services.Platform;
+using Common.Platform.Windows;
 using System;
 using System.Diagnostics;
 using System.Threading;

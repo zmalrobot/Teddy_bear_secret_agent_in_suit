@@ -42,6 +42,11 @@
         "/^powershell -NoProfile -Command \"\\$parseErrors=\\$null; \\[void\\]\\[System\\.Management\\.Automation\\.Language\\.Parser\\]::ParseFile\\(\\(Resolve-Path \\.\\\\createInstaller\\.ps1\\), \\[ref\\]\\$null, \\[ref\\]\\$parseErrors\\); if\\(\\$parseErrors -and \\$parseErrors\\.Count\\)\\{ \\$parseErrors \\| Format-List \\| Out-String; exit 1 \\} else \\{ 'createInstaller\\.ps1 syntax OK' \\}\"$/": {
             "approve": true,
             "matchCommandLine": true
-        }
+        },
+        "Get-FileHash": true,
+        "Group-Object": true,
+        "Get-NormalizedContent": true,
+        "dotnet new": true,
+        "dotnet sln": true
     }
 }

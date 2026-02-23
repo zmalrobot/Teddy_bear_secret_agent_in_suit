@@ -13,6 +13,7 @@ using SixLabors.ImageSharp.PixelFormats;
 using System.Globalization;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using Common.Player;
 
 namespace KillTheBrainrot.LevelEditor.Editor;
 
