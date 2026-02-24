@@ -10,7 +10,7 @@
     <AssemblyTitle>Teddy bear secret agent in suit (DirectX)</AssemblyTitle>
     <Product>Teddy bear secret agent in suit</Product>
     <RootNamespace>BlipBlopClone</RootNamespace>
-    <Version>0.0.1.11</Version>
+    <Version>0.0.2.0</Version>
     <DefineConstants>$(DefineConstants);RENDERER_DIRECTX</DefineConstants>
   </PropertyGroup>
   <PropertyGroup>

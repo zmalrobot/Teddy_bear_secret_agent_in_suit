@@ -169,6 +169,49 @@ public static class Widgets
         return ui.Input.LeftPressed && hovered;
     }
 
+    public static void ScrollTextArea(SpriteBatch sb, UiContext ui, Rectangle rect, string text, ref int scrollY)
+    {
+        var hovered = ui.Input.IsMouseOver(rect);
+
+        var bg = hovered ? new Color(50, 50, 56) : new Color(42, 42, 48);
+        ui.Primitives.FillRect(sb, rect, bg);
+        ui.Primitives.DrawRect(sb, rect, new Color(90, 90, 98));
+
+        var paddingX = 8;
+        var paddingY = 6;
+        var inner = new Rectangle(rect.X + 1, rect.Y + 1, Math.Max(0, rect.Width - 2), Math.Max(0, rect.Height - 2));
+        var maxWidth = Math.Max(1, inner.Width - paddingX * 2);
+        var lineHeight = (int)Math.Ceiling(ui.Measure("Ay").Y);
+        lineHeight = Math.Max(1, lineHeight);
+
+        var lines = WrapTextParagraphs(ui, text ?? string.Empty, maxWidth);
+        var totalHeight = Math.Max(0, lines.Count * lineHeight);
+        var maxScroll = Math.Max(0, totalHeight - inner.Height);
+
+        if (ui.Input.ScrollWheelDelta != 0 && hovered)
+        {
+            scrollY -= Math.Sign(ui.Input.ScrollWheelDelta) * lineHeight * 3;
+        }
+
+        scrollY = Math.Clamp(scrollY, 0, maxScroll);
+
+        // Avoid drawing partially visible lines (no per-widget scissor; scissor is captured at Begin()).
+        var startIndex = scrollY / lineHeight;
+        var y = inner.Y + paddingY - (scrollY % lineHeight);
+
+        for (var i = startIndex; i < lines.Count && y < inner.Bottom; i++)
+        {
+            var lineRect = new Rectangle(inner.X, y, inner.Width, lineHeight);
+            var fullyVisible = lineRect.Y >= inner.Y && lineRect.Bottom <= inner.Bottom;
+            if (fullyVisible)
+            {
+                sb.DrawString(ui.Font, lines[i], new Vector2(inner.X + paddingX, y), new Color(230, 230, 230));
+            }
+
+            y += lineHeight;
+        }
+    }
+
     public static int ListBox(SpriteBatch sb, UiContext ui, Rectangle rect, IReadOnlyList<string> items, int selectedIndex, ref int scroll, int itemHeight = 22)
     {
         ui.Primitives.FillRect(sb, rect, new Color(34, 34, 38));
@@ -445,5 +488,76 @@ public static class Widgets
             lines[i] = lines[i].Replace('/', '\\');
 
         return lines;
+    }
+
+    private static List<string> WrapTextParagraphs(UiContext ui, string text, int maxWidth)
+    {
+        // Word-wrap with explicit newlines preserved.
+        var result = new List<string>();
+        if (string.IsNullOrEmpty(text))
+            return result;
+
+        var rawLines = text.Replace("\r\n", "\n").Split('\n');
+        foreach (var raw in rawLines)
+        {
+            var line = raw ?? string.Empty;
+            if (line.Length == 0)
+            {
+                result.Add(string.Empty);
+                continue;
+            }
+
+            // Keep a small amount of indentation if present.
+            var indentCount = 0;
+            while (indentCount < line.Length && line[indentCount] == ' ')
+                indentCount++;
+            var indent = indentCount > 0 ? new string(' ', Math.Min(indentCount, 8)) : string.Empty;
+
+            var words = line.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length == 0)
+            {
+                result.Add(string.Empty);
+                continue;
+            }
+
+            var current = indent;
+            foreach (var word in words)
+            {
+                var candidate = current.Length == indent.Length ? (current + word) : (current + " " + word);
+                if (ui.Measure(candidate).X <= maxWidth)
+                {
+                    current = candidate;
+                    continue;
+                }
+
+                if (current.Length > indent.Length)
+                {
+                    result.Add(current);
+                    current = indent + word;
+                    continue;
+                }
+
+                // Hard wrap a single long word.
+                var remaining = word;
+                while (remaining.Length > 0)
+                {
+                    var take = Math.Min(remaining.Length, 64);
+                    var part = remaining[..take];
+                    while (take > 1 && ui.Measure(indent + part).X > maxWidth)
+                    {
+                        take--;
+                        part = remaining[..take];
+                    }
+                    result.Add(indent + part);
+                    remaining = remaining[take..];
+                }
+                current = indent;
+            }
+
+            if (current.Length > 0)
+                result.Add(current);
+        }
+
+        return result;
     }
 }

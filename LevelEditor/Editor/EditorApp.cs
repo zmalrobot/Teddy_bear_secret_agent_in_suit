@@ -163,6 +163,41 @@ public sealed class EditorApp : IDisposable
     private string? _playerConfigLoadError;
     private bool _playerEditorDirty;
 
+    // Help window (documentation)
+    private bool _helpOpen;
+    private int _helpTabIndex;
+    private readonly int[] _helpScrollY = new int[HelpTabCount];
+
+    // When the help overlay is open, we draw the background UI using an input state that never updates.
+    // This prevents click-through into buttons underneath the overlay.
+    private static readonly InputState ModalBlockedInput = new();
+
+    private const int HelpTabCount = 8;
+
+    private enum HelpTab
+    {
+        Overview = 0,
+        Level = 1,
+        Palette = 2,
+        Canvas = 3,
+        Inspector = 4,
+        Player = 5,
+        PlayerEditor = 6,
+        Settings = 7,
+    }
+
+    private static readonly string[] HelpTabLabels =
+    [
+        "Overview",
+        "Level",
+        "Palette",
+        "Canvas",
+        "Inspector",
+        "Player",
+        "Player Editor",
+        "Settings",
+    ];
+
     private int _playerEditorTuningScrollY;
 
     private readonly List<string> _playerAnimItems = new() { "Idle", "Walk", "Run", "Jump", "Attack", "Dead" };
@@ -341,8 +376,8 @@ public sealed class EditorApp : IDisposable
         if (_selectedEnemy is not null && _input.IsKeyPressed(Keys.Delete))
             DeleteSelectedEnemy();
 
-        // When the player editor is open, treat it as modal and don't allow canvas interactions.
-        if (!_playerEditorOpen)
+        // When an overlay is open, treat it as modal and don't allow canvas interactions.
+        if (!_playerEditorOpen && !_helpOpen)
             UpdateCanvasInteractions();
     }
 
@@ -352,6 +387,11 @@ public sealed class EditorApp : IDisposable
             return;
 
         var ui = new UiContext { Input = _input, Font = _font, Primitives = _primitives, FocusedControl = _focusedControl };
+
+        // When help is open, background UI should not be interactive.
+        var uiBackground = _helpOpen
+            ? new UiContext { Input = ModalBlockedInput, Font = _font, Primitives = _primitives, FocusedControl = null }
+            : ui;
 
         // Dropdown popups are rendered in an overlay pass so they are never overdrawn by later UI (e.g. Preview panels).
         Widgets.BeginFrame();
@@ -379,22 +419,22 @@ public sealed class EditorApp : IDisposable
         {
             _gd.ScissorRectangle = canvas;
             sb.Begin(samplerState: SamplerState.PointClamp, rasterizerState: rasterizer);
-            DrawCanvas(sb, ui, canvas);
+            DrawCanvas(sb, uiBackground, canvas);
             sb.End();
         }
 
         // Pass 2: panels (on top of canvas)
         _gd.ScissorRectangle = full;
         sb.Begin(samplerState: SamplerState.PointClamp, rasterizerState: rasterizer);
-        DrawLeftPanel(sb, ui, leftPanel);
-        DrawRightPanel(sb, ui, rightPanel);
+        DrawLeftPanel(sb, uiBackground, leftPanel);
+        DrawRightPanel(sb, uiBackground, rightPanel);
         sb.End();
 
         // Pass 3: top bar + toast (drawn last so dropdown overlays everything)
         _gd.ScissorRectangle = full;
         sb.Begin(samplerState: SamplerState.PointClamp, rasterizerState: rasterizer);
-        DrawTopBar(sb, ui, topBar);
-        DrawToast(sb, ui, topBar);
+        DrawTopBar(sb, uiBackground, topBar);
+        DrawToast(sb, uiBackground, topBar);
         sb.End();
 
         // Pass 4: modal overlays (player editor)
@@ -435,6 +475,24 @@ public sealed class EditorApp : IDisposable
             }
         }
 
+        // Pass 4b: help overlay
+        if (_helpOpen)
+        {
+            var window = ComputeHelpWindow(full);
+
+            // Dim full screen.
+            _gd.ScissorRectangle = full;
+            sb.Begin(samplerState: SamplerState.PointClamp, rasterizerState: rasterizer);
+            ui.Primitives.FillRect(sb, full, new Color(0, 0, 0, 180));
+            sb.End();
+
+            // Draw window (clipped to window).
+            _gd.ScissorRectangle = window;
+            sb.Begin(samplerState: SamplerState.PointClamp, rasterizerState: rasterizer);
+            DrawHelpOverlayWindow(sb, ui, window);
+            sb.End();
+        }
+
         // Pass 5: popup overlays (dropdown lists etc.)
         _gd.ScissorRectangle = full;
         sb.Begin(samplerState: SamplerState.PointClamp, rasterizerState: rasterizer);
@@ -452,6 +510,352 @@ public sealed class EditorApp : IDisposable
         w = Math.Max(740, w);
         h = Math.Max(520, h);
         return new Rectangle(full.X + (full.Width - w) / 2, full.Y + (full.Height - h) / 2, w, h);
+    }
+
+    private static Rectangle ComputeHelpWindow(Rectangle full)
+    {
+        var w = Math.Min(1160, full.Width - 80);
+        var h = Math.Min(820, full.Height - 80);
+        w = Math.Max(820, w);
+        h = Math.Max(560, h);
+        return new Rectangle(full.X + (full.Width - w) / 2, full.Y + (full.Height - h) / 2, w, h);
+    }
+
+    private void OpenHelp()
+    {
+        _helpOpen = true;
+        _helpTabIndex = 0;
+        Array.Clear(_helpScrollY, 0, _helpScrollY.Length);
+
+        // Close other overlays/popups to avoid interaction confusion.
+        _playerEditorOpen = false;
+        _draggingGunAnchor = false;
+
+        _levelDropdownOpen = false;
+        _enemyTypeDropdownOpen = false;
+        _interactionDropdownOpen = false;
+        _weaponDropdownOpen = false;
+        _playerAnimDropdownOpen = false;
+        _playerGunDropdownOpen = false;
+
+        _focusedControl = null;
+    }
+
+    private void DrawHelpOverlayWindow(SpriteBatch sb, UiContext ui, Rectangle window)
+    {
+        ui.Primitives.FillRect(sb, window, new Color(28, 28, 32));
+        ui.Primitives.DrawRect(sb, window, new Color(90, 90, 98), 2);
+
+        var pad = 12;
+        var x = window.X + pad;
+        var y = window.Y + pad;
+
+        Widgets.Label(sb, ui, new Vector2(x, y), "Help");
+
+        var closeRect = new Rectangle(window.Right - pad - 34, window.Y + pad - 2, 34, 26);
+        if (Widgets.Button(sb, ui, closeRect, "X", enabled: true))
+        {
+            _helpOpen = false;
+            return;
+        }
+
+        y += 36;
+
+        // Tabs
+        const int tabHeight = 28;
+        const int tabGap = 6;
+        var tabCount = HelpTabLabels.Length;
+        var tabAreaW = window.Width - pad * 2;
+        var tabW = tabCount <= 0 ? 100 : Math.Max(88, (tabAreaW - (tabCount - 1) * tabGap) / tabCount);
+        tabW = Math.Min(tabW, 160);
+
+        var tabX = x;
+        var clickedTab = -1;
+        for (var i = 0; i < tabCount; i++)
+        {
+            var r = new Rectangle(tabX, (int)y, tabW, tabHeight);
+            var active = i == _helpTabIndex;
+            if (DrawHelpTabButton(sb, ui, r, HelpTabLabels[i], active))
+                clickedTab = i;
+
+            tabX += tabW + tabGap;
+        }
+
+        if (clickedTab >= 0)
+        {
+            _helpTabIndex = clickedTab;
+        }
+
+        y += tabHeight + 10;
+
+        // Content
+        var contentRect = new Rectangle(window.X + pad, (int)y, window.Width - pad * 2, window.Bottom - (int)y - pad);
+        var tab = (HelpTab)Math.Clamp(_helpTabIndex, 0, HelpTabLabels.Length - 1);
+        var text = GetHelpText(tab);
+        var scrollIndex = Math.Clamp(_helpTabIndex, 0, _helpScrollY.Length - 1);
+        Widgets.ScrollTextArea(sb, ui, contentRect, text, ref _helpScrollY[scrollIndex]);
+    }
+
+    private static bool DrawHelpTabButton(SpriteBatch sb, UiContext ui, Rectangle rect, string label, bool active)
+    {
+        var hovered = ui.Input.IsMouseOver(rect);
+        var bg = active
+            ? new Color(70, 70, 78)
+            : (hovered ? new Color(55, 55, 62) : new Color(42, 42, 48));
+
+        ui.Primitives.FillRect(sb, rect, bg);
+        ui.Primitives.DrawRect(sb, rect, active ? new Color(170, 170, 185) : new Color(90, 90, 98));
+
+        var size = ui.Measure(label);
+        var pos = new Vector2(rect.X + (rect.Width - size.X) / 2f, rect.Y + (rect.Height - size.Y) / 2f);
+        sb.DrawString(ui.Font, label, pos, new Color(230, 230, 230));
+
+        return ui.Input.LeftPressed && hovered;
+    }
+
+    private string GetHelpText(HelpTab tab)
+    {
+        var sb = new System.Text.StringBuilder(capacity: 4000);
+
+        void H(string title)
+        {
+            sb.AppendLine(title);
+            sb.AppendLine(new string('-', Math.Min(36, Math.Max(3, title.Length))));
+        }
+
+        switch (tab)
+        {
+            case HelpTab.Overview:
+                H("What this editor does");
+                sb.AppendLine("This tool edits game levels by letting you place Tiles, Objects, Enemies, and the Player on a fixed world grid.");
+                sb.AppendLine("You can select entities, move them, resize their collider rectangles, and configure interactions (like checkpoints or weapon pickups).");
+                sb.AppendLine();
+                H("Typical workflow");
+                sb.AppendLine("1) Set Content Root (Settings tab / right panel).  The editor reads and writes assets under this folder.");
+                sb.AppendLine("2) Pick a Level from the top bar dropdown, then click Edit Level.");
+                sb.AppendLine("3) Choose a brush in the left panel (Tile/Object) or an Enemy ID, then click in the canvas to place.");
+                sb.AppendLine("4) Click an entity/enemy/player to inspect/edit details in the right panel.");
+                sb.AppendLine("5) Click Save (or Ctrl+S) to write changes.");
+                sb.AppendLine();
+                H("Quick shortcuts");
+                sb.AppendLine("- Ctrl+S: Save current level");
+                sb.AppendLine("- Ctrl+N: New level");
+                sb.AppendLine("- F1: Toggle colliders");
+                sb.AppendLine("- F2: Toggle grid");
+                sb.AppendLine("- Delete: Delete selected tile/object/enemy");
+                sb.AppendLine("- Middle mouse drag: Pan camera");
+                break;
+
+            case HelpTab.Level:
+                H("Top bar: level management");
+                sb.AppendLine("Level dropdown: choose which level key to work with.");
+                sb.AppendLine("Edit Level: loads the selected level into the canvas for editing.");
+                sb.AppendLine("Save (Ctrl+S): writes the current level data.");
+                sb.AppendLine("New Level (Ctrl+N): creates a new level entry.");
+                sb.AppendLine();
+                H("Top-right: asset upload buttons");
+                sb.AppendLine("Upload Background: copies a PNG into the selected level’s Background folder and sets the level to use the standard background path.");
+                sb.AppendLine("Upload Tile: copies a PNG into the selected level’s Tiles folder so it appears in the Tiles list.");
+                sb.AppendLine("Upload Object: copies a PNG into the selected level’s Objects folder so it appears in the Objects list.");
+                sb.AppendLine();
+                sb.AppendLine("Tip: Uploading affects the currently selected level key (even if you haven’t clicked Edit Level yet).");
+                break;
+
+            case HelpTab.Palette:
+                H("Left panel: brushes and creation");
+                sb.AppendLine("Player section:");
+                sb.AppendLine("- Place Player / Move Player: arms a one-time placement mode; click in the canvas to place/move the player.");
+                sb.AppendLine("- Edit Player: opens the global Player Editor (player.json) window.");
+                sb.AppendLine();
+                sb.AppendLine("Tiles list:");
+                sb.AppendLine("- Select a tile texture to make it the active brush, then click the canvas to place tiles.");
+                sb.AppendLine();
+                sb.AppendLine("Objects list:");
+                sb.AppendLine("- Select an object texture to place objects.");
+                sb.AppendLine("- Object/Blank: places a transparent object (no texture) that still has a collider.");
+                sb.AppendLine();
+                sb.AppendLine("Enemies list:");
+                sb.AppendLine("- Select an Enemy/<id> entry to make that enemy ID the active brush, then click the canvas to place enemies.");
+                break;
+
+            case HelpTab.Canvas:
+                H("Canvas navigation");
+                sb.AppendLine("- Middle mouse drag pans the camera.");
+                sb.AppendLine("- The scrollbars (right/bottom) can be dragged or clicked to jump the camera.");
+                sb.AppendLine();
+                H("Selection / placement");
+                sb.AppendLine("- Left click on Player/Enemy/Entity selects it.");
+                sb.AppendLine("- Left click empty space places the active brush (Tile/Object/Enemy). If no brush is active, it clears the selection.");
+                sb.AppendLine("- Right click selects without placing (useful when a brush is active). Right click empty clears the selection.");
+                sb.AppendLine();
+                H("Moving things");
+                sb.AppendLine("- Drag with left mouse to move the selected tile/object/enemy/player.");
+                sb.AppendLine("- Movement is snapped to the grid.");
+                sb.AppendLine();
+                H("Colliders");
+                sb.AppendLine("- When Colliders are enabled (F1), selected entities/enemies show resize handles on the collider corners.");
+                sb.AppendLine("- Drag a handle to resize the collider rectangle.");
+                break;
+
+            case HelpTab.Inspector:
+                H("Right panel: Inspector");
+                sb.AppendLine("The Inspector changes based on what you have selected in the canvas.");
+                sb.AppendLine();
+                sb.AppendLine("When Player is selected:");
+                sb.AppendLine("- Pos X / Pos Y: player position.");
+                sb.AppendLine("- Collider fields are shown but read-only here.");
+                sb.AppendLine();
+                sb.AppendLine("When a Tile/Object is selected:");
+                sb.AppendLine("- Pos X / Pos Y: entity position.");
+                sb.AppendLine("- Col X / Col Y / Col W / Col H: collider rectangle position and size.");
+                sb.AppendLine("- Interaction: behavior to apply when the player overlaps/collides in-game.");
+                sb.AppendLine("  Interaction options:");
+                foreach (var (id, label) in InteractionOptions)
+                {
+                    sb.AppendLine($"  - {label} ({id})");
+                }
+                sb.AppendLine("  Notes:");
+                sb.AppendLine("  - InvisibleWall becomes solid (not a trigger). Most other interactions behave like triggers.");
+                sb.AppendLine("  - WeaponPickup shows an extra Weapon dropdown to choose which player gun to unlock.");
+                sb.AppendLine();
+                sb.AppendLine("When an Enemy is selected:");
+                sb.AppendLine("- Pos/Col fields work like tiles/objects.");
+                sb.AppendLine("- Name: display/name field for the enemy instance.");
+                sb.AppendLine("- Type: AI type (Patrol / Charger / Turret).");
+                sb.AppendLine("- Boss: marks the enemy as a boss.");
+                sb.AppendLine("- FireRate: shots per behavior timing (clamped).");
+                sb.AppendLine("- Health: hit points.");
+                sb.AppendLine("- Lives: extra lives (for multi-phase enemies).");
+                sb.AppendLine("- Sounds: buttons preview enemy SFX (Jump/Shoot/Hit/Dead) from the enemy’s SFX folder.");
+                sb.AppendLine();
+                H("Right panel: Preview + Settings");
+                sb.AppendLine("Preview: shows the currently selected Tile/Object brush texture.");
+                sb.AppendLine("Settings: toggles for Colliders (F1) and Grid (F2), plus Content Root selection.");
+                break;
+
+            case HelpTab.Player:
+                H("Player in the level");
+                sb.AppendLine("Placing:");
+                sb.AppendLine("- Use the left panel button Place Player / Move Player, then click in the canvas.");
+                sb.AppendLine("- The player cannot be placed inside any tile collider; the editor will show a toast if placement is invalid.");
+                sb.AppendLine();
+                sb.AppendLine("Selecting / moving:");
+                sb.AppendLine("- Left click the player to select; drag to move.");
+                sb.AppendLine("- Position snaps to the grid and is clamped to the level bounds.");
+                sb.AppendLine();
+                sb.AppendLine("Player config:");
+                sb.AppendLine("- The global player configuration (life, lives, guns, tuning) is edited via the Player Editor tab/window.");
+                break;
+
+            case HelpTab.PlayerEditor:
+                H("Player Editor window");
+                sb.AppendLine("Open it from the left panel: Edit Player.");
+                sb.AppendLine("This edits the global player config file (player.json) under your Content Root.");
+                sb.AppendLine();
+                H("Preview section");
+                sb.AppendLine("- Animation dropdown: preview Idle/Walk/Run/Jump/Attack/Dead strips.");
+                sb.AppendLine("- Gun overlay: shows where the gun will render. Drag the gun rectangle to change GunAnchorX/GunAnchorY.");
+                sb.AppendLine();
+                H("Progress section");
+                sb.AppendLine("- LifePoints: starting life points.");
+                sb.AppendLine("- Lives: starting lives.");
+                sb.AppendLine();
+                H("Guns section");
+                sb.AppendLine("- Gun dropdown: selects which gun entry you are editing.");
+                sb.AppendLine("- Name: display name.");
+                sb.AppendLine("- FireRate: seconds between shots (0.2 = 5 shots/sec).");
+                sb.AppendLine("- Enabled: whether the gun is available.");
+                sb.AppendLine("- Sprite: path relative to Content Root.");
+                sb.AppendLine("- Pick: copies a PNG into ContentRoot/Player/Gun/ and sets Sprite to Player/Gun/<file>." );
+                sb.AppendLine();
+                H("Sounds section");
+                sb.AppendLine("- Preview buttons try to play Player SFX (Jump/Shoot/Hit/Dead) from ContentRoot/SounEffects/Player/." );
+                sb.AppendLine();
+                H("Tuning section (PlayerTuningConfig)");
+                sb.AppendLine("These values control movement, combat feel, animation timing, and sprite sheet layout.");
+                sb.AppendLine("All fields here are numeric and saved back into player.json.");
+                sb.AppendLine();
+                sb.AppendLine("Movement:");
+                sb.AppendLine("- WalkMaxSpeed: max walking speed.");
+                sb.AppendLine("- RunMaxSpeed: max running speed.");
+                sb.AppendLine("- Acceleration: acceleration toward target speed.");
+                sb.AppendLine("- Friction: deceleration when no input.");
+                sb.AppendLine("- JumpStrength: initial jump impulse.");
+                sb.AppendLine("- Gravity: downward acceleration.");
+                sb.AppendLine();
+                sb.AppendLine("Combat:");
+                sb.AppendLine("- DefaultFireIntervalSeconds: base time between shots.");
+                sb.AppendLine("- FireBufferWindowSeconds: input buffering window for firing.");
+                sb.AppendLine("- FireIntervalClampMinSeconds: minimum allowed fire interval.");
+                sb.AppendLine("- FireIntervalClampMaxSeconds: maximum allowed fire interval.");
+                sb.AppendLine("- FireIntervalInvalidThresholdSeconds: values below this are considered invalid.");
+                sb.AppendLine();
+                sb.AppendLine("Powerups:");
+                sb.AppendLine("- RapidFireDurationSeconds: rapid-fire powerup duration.");
+                sb.AppendLine("- RapidFireIntervalMultiplier: multiplier applied to fire interval during rapid fire.");
+                sb.AppendLine("- HealthPowerUpHealAmount: heal amount for health pickups.");
+                sb.AppendLine("- ScoreBoostAmount: score granted by score boost pickups.");
+                sb.AppendLine();
+                sb.AppendLine("Health + feedback:");
+                sb.AppendLine("- MaxHealth: maximum health value.");
+                sb.AppendLine("- DamageFlashSeconds: flash duration on damage.");
+                sb.AppendLine("- KnockbackImpulse: force applied when hit.");
+                sb.AppendLine("- KnockbackDurationSeconds: knockback control time.");
+                sb.AppendLine("- KnockbackEaseToControlSpeed: easing speed back to normal control.");
+                sb.AppendLine();
+                sb.AppendLine("Misc / presentation:");
+                sb.AppendLine("- DefaultGroundLevel: baseline Y used by gameplay.");
+                sb.AppendLine("- RenderScale: render scale for player sprite preview and in-game.");
+                sb.AppendLine("- IdleSpeedThreshold: below this speed, player is considered idle.");
+                sb.AppendLine();
+                sb.AppendLine("Input thresholds:");
+                sb.AppendLine("- MovementInputDeadzone: ignore tiny input values.");
+                sb.AppendLine();
+                sb.AppendLine("World bounds / clamp:");
+                sb.AppendLine("- WorldBoundsClampEpsilon: epsilon used by clamp logic.");
+                sb.AppendLine();
+                sb.AppendLine("Equipment (player-frame pixel coordinates):");
+                sb.AppendLine("- GunAnchorX / GunAnchorY: where the gun attaches on the player.");
+                sb.AppendLine("- GunNominalWidth / GunNominalHeight: gun rectangle size for overlay.");
+                sb.AppendLine("- GunMuzzleYOffsetFactor: muzzle offset factor.");
+                sb.AppendLine();
+                sb.AppendLine("Animation tuning:");
+                sb.AppendLine("- IdleFrameCount / LocomotionFrameCount / JumpFrameCount / ShootFrameCount / DeathFrameCount: frames per animation.");
+                sb.AppendLine("- IdleFps / WalkFps / RunFps / JumpFps / ShootFps / DeathFps: playback speed per animation.");
+                sb.AppendLine();
+                sb.AppendLine("Sprite sheet layout:");
+                sb.AppendLine("- SheetColumns / SheetRows: expected sheet grid.");
+                sb.AppendLine("- SheetMinRows: minimum rows allowed.");
+                sb.AppendLine("- SheetHasJumpRowMinRows: if rows >= this, sheet is treated as having a dedicated Jump row.");
+                sb.AppendLine();
+                sb.AppendLine("Row mapping (indices in the sheet):");
+                sb.AppendLine("- SheetIdleRow / SheetLocomotionRow");
+                sb.AppendLine("- SheetJumpRowWhenPresent / SheetShootRowWhenJumpPresent / SheetDeathRowWhenJumpPresent");
+                sb.AppendLine("- SheetJumpRowWhenAbsent / SheetShootRowWhenJumpAbsent / SheetDeathRowWhenJumpAbsent");
+                sb.AppendLine();
+                sb.AppendLine("State timings:");
+                sb.AppendLine("- DeathTimerSecondsWithSheetClips");
+                sb.AppendLine("- DeathTimerSecondsWithoutSheetClips");
+                break;
+
+            case HelpTab.Settings:
+                H("Settings section (right panel)");
+                sb.AppendLine("- Colliders (F1): shows collider rectangles and resize handles in the canvas.");
+                sb.AppendLine("- Grid (F2): shows the placement grid overlay in the canvas.");
+                sb.AppendLine();
+                H("Content Root");
+                sb.AppendLine("Content Root is the folder containing game Content (Levels, Backgrounds, Fonts, etc.).");
+                sb.AppendLine("- Click the Content Root box to open the folder picker.");
+                sb.AppendLine("- Or click Choose to open the folder picker.");
+                sb.AppendLine("If Content Root is wrong, assets won’t show up and saving/loading may fail.");
+                break;
+
+            default:
+                sb.AppendLine("No help content.");
+                break;
+        }
+
+        return sb.ToString();
     }
 
     private void DrawTopBar(SpriteBatch sb, UiContext ui, Rectangle rect)
@@ -502,12 +906,14 @@ public sealed class EditorApp : IDisposable
         const int padRight = 10;
         const int gap = 8;
         const int w = 160;
-        var total = w * 3 + gap * 2;
+        const int helpW = 32;
+        var total = w * 3 + gap * 3 + helpW;
         var startX = topBar.Right - padRight - total;
 
         var bgRect = new Rectangle(startX, y, w, TopBarButtonHeight);
         var tileRect = new Rectangle(bgRect.Right + gap, y, w, TopBarButtonHeight);
         var objRect = new Rectangle(tileRect.Right + gap, y, w, TopBarButtonHeight);
+        var helpRect = new Rectangle(objRect.Right + gap, y, helpW, TopBarButtonHeight);
 
         if (Widgets.Button(sb, ui, bgRect, "Upload Background", enabled: enabled))
         {
@@ -522,6 +928,11 @@ public sealed class EditorApp : IDisposable
         if (Widgets.Button(sb, ui, objRect, "Upload Object", enabled: enabled))
         {
             UploadAssetForSelectedLevel(AssetKind.Object);
+        }
+
+        if (Widgets.Button(sb, ui, helpRect, "?", enabled: true))
+        {
+            OpenHelp();
         }
     }
 
