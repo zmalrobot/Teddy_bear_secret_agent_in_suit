@@ -182,12 +182,6 @@ public class Game1 : Game
 
         Window.Title = _localization.T("game.title");
 
-        // Ensure player progress is loaded/created before any state relies on it.
-        using (var loadLevelsTiming = StructuredLog.Measure("Content", nameof(Game1), nameof(LoadContent), "LoadAllLevels"))
-        {
-            _ = LevelCatalog.LoadAllLevels();
-        }
-
         // Apply persisted video settings.
         _graphics.PreferredBackBufferWidth = _settings.Resolution.X;
         _graphics.PreferredBackBufferHeight = _settings.Resolution.Y;
@@ -211,10 +205,6 @@ public class Game1 : Game
 
         _soundManager.SetVolumes(_settings.MasterVolume, _settings.MusicVolume);
         _soundManager.Enabled = _settings.AudioEnabled;
-
-        // SFX are loaded from disk (no MGCB pipeline). Player SFX are required.
-        PlayerSoundEffectCatalog.RegisterAll(_soundManager);
-        EnemySoundEffectCatalog.RegisterAll(_soundManager);
 
         _context = new GameContext(Content, _graphics, GraphicsDevice, Window, _spriteBatch, _inputService, _camera, _collisionSystem, _animationSystem, _soundManager, _localization, Exit, _settings);
         _stateManager.Push(new LoadingState(_context, _stateManager));

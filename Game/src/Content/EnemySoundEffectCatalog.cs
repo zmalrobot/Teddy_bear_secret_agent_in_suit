@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using BlipBlopClone.Core;
 using BlipBlopClone.Domain.Entities;
@@ -13,18 +14,15 @@ public static class EnemySoundEffectCatalog
     private const string EnemyContentFolder = "Enemies";
     private const string SfxFolder = "SounEffects/Enemies";
 
-    public static void RegisterAll(SoundManager soundManager)
+    public static IReadOnlyList<SoundEffectCatalogEntry> GetAllEntries()
     {
-        if (soundManager == null)
-        {
-            throw new ArgumentNullException(nameof(soundManager));
-        }
+        var list = new List<SoundEffectCatalogEntry>();
 
         var enemiesRoot = FileContentLocator.TryResolveContentPath(EnemyContentFolder);
         if (enemiesRoot == null || !Directory.Exists(enemiesRoot))
         {
-            StructuredLog.Warn("Audio", nameof(EnemySoundEffectCatalog), nameof(RegisterAll), "Enemies content root not found; cannot enumerate enemy SFX", new { enemiesRoot });
-            return;
+            StructuredLog.Warn("Audio", nameof(EnemySoundEffectCatalog), nameof(GetAllEntries), "Enemies content root not found; cannot enumerate enemy SFX", new { enemiesRoot });
+            return list;
         }
 
         foreach (var dir in Directory.GetDirectories(enemiesRoot))
@@ -35,7 +33,22 @@ public static class EnemySoundEffectCatalog
                 continue;
             }
 
-            RegisterType(soundManager, typeFolder);
+            list.AddRange(GetTypeEntries(typeFolder));
+        }
+
+        return list;
+    }
+
+    public static void RegisterAll(SoundManager soundManager)
+    {
+        if (soundManager == null)
+        {
+            throw new ArgumentNullException(nameof(soundManager));
+        }
+
+        foreach (var entry in GetAllEntries())
+        {
+            Register(soundManager, entry.Key, entry.RelativePath);
         }
     }
 
@@ -51,10 +64,26 @@ public static class EnemySoundEffectCatalog
             return;
         }
 
-        Register(soundManager, KeyJump(enemyTypeFolder), Path.Combine(SfxFolder, enemyTypeFolder, "Jump.wav"));
-        Register(soundManager, KeyShoot(enemyTypeFolder), Path.Combine(SfxFolder, enemyTypeFolder, "Shoot.wav"));
-        Register(soundManager, KeyHit(enemyTypeFolder), Path.Combine(SfxFolder, enemyTypeFolder, "Hit.wav"));
-        Register(soundManager, KeyDead(enemyTypeFolder), Path.Combine(SfxFolder, enemyTypeFolder, "Dead.wav"));
+        foreach (var entry in GetTypeEntries(enemyTypeFolder))
+        {
+            Register(soundManager, entry.Key, entry.RelativePath);
+        }
+    }
+
+    private static IReadOnlyList<SoundEffectCatalogEntry> GetTypeEntries(string enemyTypeFolder)
+    {
+        if (string.IsNullOrWhiteSpace(enemyTypeFolder))
+        {
+            return Array.Empty<SoundEffectCatalogEntry>();
+        }
+
+        return new[]
+        {
+            new SoundEffectCatalogEntry(KeyJump(enemyTypeFolder), Path.Combine(SfxFolder, enemyTypeFolder, "Jump.wav")),
+            new SoundEffectCatalogEntry(KeyShoot(enemyTypeFolder), Path.Combine(SfxFolder, enemyTypeFolder, "Shoot.wav")),
+            new SoundEffectCatalogEntry(KeyHit(enemyTypeFolder), Path.Combine(SfxFolder, enemyTypeFolder, "Hit.wav")),
+            new SoundEffectCatalogEntry(KeyDead(enemyTypeFolder), Path.Combine(SfxFolder, enemyTypeFolder, "Dead.wav")),
+        };
     }
 
     public static string KeyJump(string enemyTypeFolder) => BuildKey(enemyTypeFolder, "jump");

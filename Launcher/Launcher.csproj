@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>TeddyBearSecretAgentInSuit.Launcher</AssemblyName>
     <RootNamespace>KillTheBrainrot.Launcher</RootNamespace>
-    <Version>0.0.1.10</Version>
+    <Version>0.0.1.11</Version>
   </PropertyGroup>
   <PropertyGroup>
     <AssemblyTitle>Teddy bear secret agent in suit (Launcher)</AssemblyTitle>

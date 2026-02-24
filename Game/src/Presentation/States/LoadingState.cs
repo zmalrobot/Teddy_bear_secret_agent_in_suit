@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using BlipBlopClone.Core;
 using BlipBlopClone.Core.States;
 using BlipBlopClone.Presentation.UI;
@@ -8,6 +9,7 @@ using Microsoft.Xna.Framework.Graphics;
 using BlipBlopClone.Content;
 using BlipBlopClone.Services.Diagnostics;
 using Common.Graphics;
+using BlipBlopClone.Core.Levels;
 
 namespace BlipBlopClone.Presentation.States;
 
@@ -23,6 +25,12 @@ public sealed class LoadingState : IGameState
     private double _elapsed;
     private string _versionText = string.Empty;
 
+    private Task<System.Collections.Generic.List<PendingSoundEffect>>? _sfxPreloadTask;
+    private bool _sfxApplied;
+
+    private Task<LevelConfig[]>? _levelsPreloadTask;
+    private bool _levelsApplied;
+
     private const double MinDisplaySeconds = 2.0;
     private const double FadeSeconds = 0.35;
 
@@ -36,8 +44,17 @@ public sealed class LoadingState : IGameState
     {
         StructuredLog.Info("State", nameof(LoadingState), nameof(OnEnter), "Enter LoadingState");
         _elapsed = 0;
+        _sfxApplied = false;
+        _levelsApplied = false;
         _font = new PixelFont(_context.GraphicsDevice);
         _versionText = "v" + GameVersion.GetDisplayVersion();
+
+        // Preload SFX bytes off-thread; create/register SoundEffects on the main thread in Update.
+        // This keeps startup I/O from stalling the first frames.
+        _sfxPreloadTask = Task.Run(SoundEffectPreloader.LoadAllSoundEffectBytesFromDisk);
+
+        // Preload level JSON (enumerate/read/deserialize) off-thread; apply progress + cache on main thread.
+        _levelsPreloadTask = Task.Run(LevelCatalog.PreloadAllLevelsFromDisk);
 
         _background?.Dispose();
         _background = null;
@@ -132,7 +149,52 @@ public sealed class LoadingState : IGameState
         _elapsed += dt;
         _gif?.Update((float)dt);
 
-        if (_elapsed >= MinDisplaySeconds)
+        if (!_sfxApplied && _sfxPreloadTask != null && _sfxPreloadTask.IsCompleted)
+        {
+            try
+            {
+                var pending = _sfxPreloadTask.GetAwaiter().GetResult();
+                _ = SoundEffectPreloader.ApplyToSoundManager(_context.SoundManager, pending);
+            }
+            catch (Exception ex)
+            {
+                StructuredLog.Error("Audio", nameof(LoadingState), nameof(Update), "SFX preload/apply failed", ex);
+            }
+            finally
+            {
+                _sfxApplied = true;
+            }
+        }
+
+        if (!_levelsApplied && _levelsPreloadTask != null && _levelsPreloadTask.IsCompleted)
+        {
+            try
+            {
+                var levels = _levelsPreloadTask.GetAwaiter().GetResult();
+                LevelCatalog.ApplyPreloadedLevels(levels);
+            }
+            catch (Exception ex)
+            {
+                StructuredLog.Error("Content", nameof(LoadingState), nameof(Update), "Level preload/apply failed", ex);
+                // Ensure downstream code doesn't block forever waiting for levels.
+                try
+                {
+                    LevelCatalog.ApplyPreloadedLevels(Array.Empty<LevelConfig>());
+                }
+                catch
+                {
+                    // Ignore.
+                }
+            }
+            finally
+            {
+                _levelsApplied = true;
+            }
+        }
+
+        var sfxReady = _sfxPreloadTask == null || (_sfxPreloadTask.IsCompleted && _sfxApplied);
+        var levelsReady = _levelsPreloadTask == null || (_levelsPreloadTask.IsCompleted && _levelsApplied);
+        if (_elapsed >= MinDisplaySeconds && sfxReady && levelsReady)
         {
             StructuredLog.Info("State", nameof(LoadingState), nameof(Update), "Transition to IntroMenuState", new { elapsedSeconds = _elapsed });
             _stateManager.Change(new IntroMenuState(_context, _stateManager));

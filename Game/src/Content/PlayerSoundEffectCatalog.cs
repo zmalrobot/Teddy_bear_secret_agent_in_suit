@@ -17,6 +17,14 @@ public static class PlayerSoundEffectCatalog
 
     private const string Folder = "SounEffects/Player";
 
+    public static IReadOnlyList<SoundEffectCatalogEntry> GetAllEntries() => new[]
+    {
+        new SoundEffectCatalogEntry(KeyJump, Path.Combine(Folder, "Jump.wav")),
+        new SoundEffectCatalogEntry(KeyShoot, Path.Combine(Folder, "Shoot.wav")),
+        new SoundEffectCatalogEntry(KeyHit, Path.Combine(Folder, "Hit.wav")),
+        new SoundEffectCatalogEntry(KeyDead, Path.Combine(Folder, "Dead.wav")),
+    };
+
     public static void RegisterAll(SoundManager soundManager)
     {
         if (soundManager == null)
@@ -24,10 +32,10 @@ public static class PlayerSoundEffectCatalog
             throw new ArgumentNullException(nameof(soundManager));
         }
 
-        Register(soundManager, KeyJump, Path.Combine(Folder, "Jump.wav"));
-        Register(soundManager, KeyShoot, Path.Combine(Folder, "Shoot.wav"));
-        Register(soundManager, KeyHit, Path.Combine(Folder, "Hit.wav"));
-        Register(soundManager, KeyDead, Path.Combine(Folder, "Dead.wav"));
+        foreach (var entry in GetAllEntries())
+        {
+            Register(soundManager, entry.Key, entry.RelativePath);
+        }
     }
 
     private static void Register(SoundManager soundManager, string key, string relativePath)

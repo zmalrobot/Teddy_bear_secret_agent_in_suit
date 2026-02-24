@@ -11,6 +11,9 @@ namespace BlipBlopClone.Core.Levels;
 
 public static class LevelCatalog
 {
+    private static readonly object CacheLock = new();
+    private static LevelConfig[]? _cachedOrderedLevels;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -20,12 +23,64 @@ public static class LevelCatalog
 
     public static IReadOnlyList<LevelConfig> LoadAllLevels()
     {
-        using var _ = StructuredLog.Measure("Content", nameof(LevelCatalog), nameof(LoadAllLevels), "LoadAllLevels");
-        var ordered = LoadAllLevelsInternal();
-        PlayerProgressCatalog.ApplyToLevels(ordered);
+        lock (CacheLock)
+        {
+            if (_cachedOrderedLevels != null)
+            {
+                return _cachedOrderedLevels;
+            }
+        }
 
-        StructuredLog.Info("Content", nameof(LevelCatalog), nameof(LoadAllLevels), "Levels loaded", new { count = ordered.Length });
+        using var _ = StructuredLog.Measure("Content", nameof(LevelCatalog), nameof(LoadAllLevels), "LoadAllLevels");
+        var ordered = PreloadAllLevelsFromDisk();
+        ApplyPreloadedLevels(ordered);
         return ordered;
+    }
+
+    /// <summary>
+    /// Background-thread friendly: enumerates + reads + deserializes level JSON.
+    /// Does NOT apply player progress flags and does NOT touch persistence.
+    /// </summary>
+    public static LevelConfig[] PreloadAllLevelsFromDisk()
+    {
+        using var _ = StructuredLog.Measure("Content", nameof(LevelCatalog), nameof(PreloadAllLevelsFromDisk), "PreloadAllLevelsFromDisk");
+        return LoadAllLevelsInternal();
+    }
+
+    /// <summary>
+    /// Must be called on the main thread: applies player progress flags and updates the in-memory cache.
+    /// </summary>
+    public static void ApplyPreloadedLevels(LevelConfig[] orderedLevels)
+    {
+        if (orderedLevels == null)
+        {
+            orderedLevels = Array.Empty<LevelConfig>();
+        }
+
+        try
+        {
+            PlayerProgressCatalog.ApplyToLevels(orderedLevels);
+        }
+        catch (Exception ex)
+        {
+            // Don't crash startup if progress is corrupt; levels can still exist without flags.
+            StructuredLog.Error("Persistence", nameof(LevelCatalog), nameof(ApplyPreloadedLevels), "Failed to apply player progress to levels", ex);
+        }
+
+        lock (CacheLock)
+        {
+            _cachedOrderedLevels = orderedLevels;
+        }
+
+        StructuredLog.Info("Content", nameof(LevelCatalog), nameof(ApplyPreloadedLevels), "Levels applied", new { count = orderedLevels.Length });
+    }
+
+    public static void InvalidateCache()
+    {
+        lock (CacheLock)
+        {
+            _cachedOrderedLevels = null;
+        }
     }
 
     private static LevelConfig[] LoadAllLevelsInternal()
@@ -142,6 +197,7 @@ public static class LevelCatalog
 
         // Persist.
         var ok = PlayerProgressCatalog.SaveCurrent();
+        InvalidateCache();
         StructuredLog.Info("Persistence", nameof(LevelCatalog), nameof(TrySetLevelAvaiable), "Set level available", new
         {
             levelOrder = level.LevelOrder,
@@ -157,6 +213,7 @@ public static class LevelCatalog
         var levels = LoadAllLevelsInternal();
         PlayerProgressCatalog.EnsureLoaded(levels);
         var ok = PlayerProgressCatalog.TrySetCurrentLevel(currentLevel);
+        InvalidateCache();
         StructuredLog.Info("Persistence", nameof(LevelCatalog), nameof(TrySetCurrentLevel), "Set current level", new
         {
             levelOrder = currentLevel?.LevelOrder,
@@ -171,6 +228,7 @@ public static class LevelCatalog
         var levels = LoadAllLevelsInternal();
         PlayerProgressCatalog.EnsureLoaded(levels);
         var ok = PlayerProgressCatalog.TryClearCurrentLevel();
+        InvalidateCache();
         StructuredLog.Info("Persistence", nameof(LevelCatalog), nameof(TryClearCurrentLevel), "Clear current level", new { success = ok });
         return ok;
     }
@@ -180,6 +238,7 @@ public static class LevelCatalog
         var levels = LoadAllLevelsInternal();
         PlayerProgressCatalog.EnsureLoaded(levels);
         var ok = PlayerProgressCatalog.ResetAllProgress(levels);
+        InvalidateCache();
         StructuredLog.Warn("Persistence", nameof(LevelCatalog), nameof(ResetAllProgress), "Reset all progress", new { success = ok });
         return ok;
     }
