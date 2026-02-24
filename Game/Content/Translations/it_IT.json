@@ -46,42 +46,34 @@
     "hud.fps": "FPS: {0}",
     "common.back": "Indietro",
     "common.saved": "Salvato",
-    "hint.upDownEnter": "SU/GIU + INVIO",
-    "hint.upDownEnterEscBack": "SU/GIU + INVIO  |  ESC INDIETRO",
-    "hint.upDownEnterEscResume": "SU/GIU + INVIO  |  ESC RIPRENDI",
+    "hint.upDownEnter": "SU/GIU \u002B INVIO",
+    "hint.upDownEnterEscBack": "SU/GIU \u002B INVIO  |  ESC INDIETRO",
+    "hint.upDownEnterEscResume": "SU/GIU \u002B INVIO  |  ESC RIPRENDI",
     "language.title": "Lingua",
     "language.none": "Nessuna traduzione trovata",
     "language.check": "[X]",
     "language.uncheck": "[ ]",
-
     "options.renderer": "Renderer",
     "options.vsync": "VSync",
     "options.maxFps": "Max FPS",
     "options.unlimited": "Unlimited",
     "options.restartRequired": "To apply you need to restart the game",
-
     "hud.progress": "Progress: {0}%",
     "hud.pauseHint": "PAUSE: ESC",
     "hud.fpsRuntime": "FPS: {0} - {1}",
-
     "level.loading": "Loading",
     "level.unknown": "Level",
-
     "pause.gun": "Gun",
     "pause.noGuns": "No guns found",
-
     "gameover.returnMain": "Return to main menu",
-
     "renderer.software": "Software",
     "renderer.opengl": "OpenGL",
     "renderer.directx": "DirectX",
     "renderer.software.restart": "Software",
     "renderer.directx.restart": "DirectX",
-
     "editor.window.title": "Teddy bear secret agent in suit - Editor di gioco",
     "editor.subtitle": "Editor di gioco",
     "editor.version": "Editor livelli v{0}",
-
     "editor.help.title": "Aiuto",
     "editor.help.tab.overview": "Panoramica",
     "editor.help.tab.level": "Livello",
@@ -91,17 +83,15 @@
     "editor.help.tab.player": "Giocatore",
     "editor.help.tab.playerEditor": "Editor Giocatore",
     "editor.help.tab.settings": "Impostazioni",
-
-    "editor.help.overview": "Cosa fa questo editor\n--------------------\nQuesto strumento modifica i livelli di gioco permettendoti di posizionare Tile, Oggetti, Nemici e il Giocatore su una griglia fissa del mondo.\nPuoi selezionare le entità, spostarle, ridimensionare i rettangoli del collider e configurare le interazioni (come checkpoint o raccolta armi).\n\nFlusso di lavoro tipico\n-----------------------\n1) Imposta la Root dei Contenuti (scheda Impostazioni / pannello destro). L'editor legge e scrive gli asset in questa cartella.\n2) Scegli un Livello dal menu a tendina nella barra in alto, poi clicca Modifica livello.\n3) Scegli un pennello nel pannello sinistro (Tile/Oggetto) oppure un ID nemico, poi clicca sulla canvas per posizionare.\n4) Clicca su entità/nemico/giocatore per ispezionare/modificare i dettagli nel pannello destro.\n5) Clicca Salva (oppure Ctrl+S) per scrivere le modifiche.\n\nScorciatoie rapide\n------------------\n- Ctrl+S: Salva il livello corrente\n- Ctrl+N: Nuovo livello\n- F1: Mostra/Nascondi collider\n- F2: Mostra/Nascondi griglia\n- Canc: Elimina tile/oggetto/nemico selezionato\n- Trascina con tasto centrale: Sposta la camera",
-    "editor.help.level": "Barra in alto: gestione livello\n----------------------------\nMenu livello: scegli quale chiave livello usare.\nModifica livello: carica il livello selezionato nella canvas per modificarlo.\nSalva (Ctrl+S): scrive i dati del livello corrente.\nNuovo livello (Ctrl+N): crea una nuova voce di livello.\n\nIn alto a destra: pulsanti caricamento asset\n--------------------------------------------\nCarica sfondo: copia un PNG nella cartella Sfondo del livello selezionato e imposta il livello per usare il percorso standard dello sfondo.\nCarica tile: copia un PNG nella cartella Tile del livello selezionato così appare nella lista Tile.\nCarica oggetto: copia un PNG nella cartella Oggetti del livello selezionato così appare nella lista Oggetti.\n\nSuggerimento: il caricamento influisce sulla chiave livello selezionata (anche se non hai ancora cliccato Modifica livello).",
-    "editor.help.palette": "Pannello sinistro: pennelli e creazione\n--------------------------------------\nSezione Giocatore:\n- Posiziona giocatore / Sposta giocatore: attiva una modalità di posizionamento singola; clicca sulla canvas per posizionare/spostare il giocatore.\n- Modifica giocatore: apre la finestra globale dell'Editor Giocatore (player.json).\n\nLista Tile:\n- Seleziona una texture tile per renderla il pennello attivo, poi clicca sulla canvas per posizionare le tile.\n\nLista Oggetti:\n- Seleziona una texture oggetto per posizionare oggetti.\n- Oggetto/Vuoto: posiziona un oggetto trasparente (senza texture) che ha comunque un collider.\n\nLista Nemici:\n- Seleziona una voce Nemico/<id> per rendere quell'ID nemico il pennello attivo, poi clicca sulla canvas per posizionare nemici.",
-    "editor.help.canvas": "Navigazione canvas\n------------------\n- Trascina col tasto centrale del mouse per spostare la camera.\n- Le barre di scorrimento (destra/basso) possono essere trascinate o cliccate per spostare la camera.\n\nSelezione / posizionamento\n--------------------------\n- Click sinistro su Giocatore/Nemico/Entità per selezionare.\n- Click sinistro su uno spazio vuoto posiziona il pennello attivo (Tile/Oggetto/Nemico). Se nessun pennello è attivo, cancella la selezione.\n- Click destro seleziona senza posizionare (utile quando un pennello è attivo). Click destro su vuoto cancella la selezione.\n\nSpostamento\n-----------\n- Trascina con click sinistro per spostare tile/oggetto/nemico/giocatore selezionato.\n- Il movimento è agganciato alla griglia.",
-    "editor.help.inspector": "Pannello destro: ispettore\n--------------------------\nL'ispettore modifica la tile/oggetto/nemico selezionato, o il giocatore quando è selezionato.\n\nCampo Interazione\n-----------------\nAlcune entità possono avere un'Interazione. Opzioni disponibili:\n{0}\n\nNota: l'ID dell'interazione è ciò che viene salvato nel JSON del livello. L'etichetta è solo per la visualizzazione.",
-    "editor.help.player": "Giocatore nel livello\n---------------------\nUn livello può contenere una posizione iniziale del Giocatore.\n- Seleziona il giocatore per spostarlo o modificare il suo collider.\n- Usa Posiziona/Sposta giocatore dal pannello sinistro per posizionarlo rapidamente.\n\nI dati del giocatore come armi e tuning sono globali (player.json) e si modificano nell'Editor Giocatore.",
-    "editor.help.playerEditor": "Editor Giocatore\n----------------\nL'Editor Giocatore modifica player.json (config globale del giocatore).\n- Usa la lista per scegliere un'arma; modifica nome/percorso/cadenza di fuoco e se è abilitata.\n- Scegli: copia un PNG in Content/Player/Gun e aggiorna il percorso dello sprite dell'arma.\n- Tuning: modifica i valori numerici di tuning (salto, velocità, FPS animazione, ecc.).\n- Salva scrive in Content/Player/Saves/player.json.",
-    "editor.help.settings": "Impostazioni (pannello destro)\n------------------------------\n- Collider (F1): mostra/nasconde l'overlay dei collider.\n- Griglia (F2): mostra l'overlay della griglia sulla canvas.\n\nRoot dei contenuti\n------------------\nLa Root dei Contenuti è la cartella che contiene i Content di gioco (Livelli, Sfondi, Font, ecc.).\n- Clicca sulla casella Root Contenuti per aprire il selettore cartelle.\n- Oppure clicca Scegli per aprire il selettore cartelle.\nSe la Root Contenuti è sbagliata, gli asset non verranno mostrati e il salvataggio/caricamento può fallire.",
+    "editor.help.overview": "Cosa fa questo editor\n--------------------\nQuesto strumento modifica i livelli di gioco permettendoti di posizionare Tile, Oggetti, Nemici e il Giocatore su una griglia fissa del mondo.\nPuoi selezionare le entit\u00E0, spostarle, ridimensionare i rettangoli del collider e configurare le interazioni (come checkpoint o raccolta armi).\n\nFlusso di lavoro tipico\n-----------------------\n1) Imposta la Root dei Contenuti (scheda Impostazioni / pannello destro). L\u0027editor legge e scrive gli asset in questa cartella.\n2) Scegli un Livello dal menu a tendina nella barra in alto, poi clicca Modifica livello.\n3) Scegli un pennello nel pannello sinistro (Tile/Oggetto) oppure un ID nemico, poi clicca sulla canvas per posizionare.\n4) Clicca su entit\u00E0/nemico/giocatore per ispezionare/modificare i dettagli nel pannello destro.\n5) Clicca Salva (oppure Ctrl\u002BS) per scrivere le modifiche.\n\nScorciatoie rapide\n------------------\n- Ctrl\u002BS: Salva il livello corrente\n- Ctrl\u002BN: Nuovo livello\n- F1: Mostra/Nascondi collider\n- F2: Mostra/Nascondi griglia\n- Canc: Elimina tile/oggetto/nemico selezionato\n- Trascina con tasto centrale: Sposta la camera",
+    "editor.help.level": "Barra in alto: gestione livello\n----------------------------\nMenu livello: scegli quale chiave livello usare.\nModifica livello: carica il livello selezionato nella canvas per modificarlo.\nSalva (Ctrl\u002BS): scrive i dati del livello corrente.\nNuovo livello (Ctrl\u002BN): crea una nuova voce di livello.\n\nIn alto a destra: pulsanti caricamento asset\n--------------------------------------------\nCarica sfondo: copia un PNG nella cartella Sfondo del livello selezionato e imposta il livello per usare il percorso standard dello sfondo.\nCarica tile: copia un PNG nella cartella Tile del livello selezionato cos\u00EC appare nella lista Tile.\nCarica oggetto: copia un PNG nella cartella Oggetti del livello selezionato cos\u00EC appare nella lista Oggetti.\n\nSuggerimento: il caricamento influisce sulla chiave livello selezionata (anche se non hai ancora cliccato Modifica livello).",
+    "editor.help.palette": "Pannello sinistro: pennelli e creazione\n--------------------------------------\nSezione Giocatore:\n- Posiziona giocatore / Sposta giocatore: attiva una modalit\u00E0 di posizionamento singola; clicca sulla canvas per posizionare/spostare il giocatore.\n- Modifica giocatore: apre la finestra globale dell\u0027Editor Giocatore (player.json).\n\nLista Tile:\n- Seleziona una texture tile per renderla il pennello attivo, poi clicca sulla canvas per posizionare le tile.\n\nLista Oggetti:\n- Seleziona una texture oggetto per posizionare oggetti.\n- Oggetto/Vuoto: posiziona un oggetto trasparente (senza texture) che ha comunque un collider.\n\nLista Nemici:\n- Seleziona una voce Nemico/\u003Cid\u003E per rendere quell\u0027ID nemico il pennello attivo, poi clicca sulla canvas per posizionare nemici.",
+    "editor.help.canvas": "Navigazione canvas\n------------------\n- Trascina col tasto centrale del mouse per spostare la camera.\n- Le barre di scorrimento (destra/basso) possono essere trascinate o cliccate per spostare la camera.\n\nSelezione / posizionamento\n--------------------------\n- Click sinistro su Giocatore/Nemico/Entit\u00E0 per selezionare.\n- Click sinistro su uno spazio vuoto posiziona il pennello attivo (Tile/Oggetto/Nemico). Se nessun pennello \u00E8 attivo, cancella la selezione.\n- Click destro seleziona senza posizionare (utile quando un pennello \u00E8 attivo). Click destro su vuoto cancella la selezione.\n\nSpostamento\n-----------\n- Trascina con click sinistro per spostare tile/oggetto/nemico/giocatore selezionato.\n- Il movimento \u00E8 agganciato alla griglia.",
+    "editor.help.inspector": "Pannello destro: ispettore\n--------------------------\nL\u0027ispettore modifica la tile/oggetto/nemico selezionato, o il giocatore quando \u00E8 selezionato.\n\nCampo Interazione\n-----------------\nAlcune entit\u00E0 possono avere un\u0027Interazione. Opzioni disponibili:\n{0}\n\nNota: l\u0027ID dell\u0027interazione \u00E8 ci\u00F2 che viene salvato nel JSON del livello. L\u0027etichetta \u00E8 solo per la visualizzazione.",
+    "editor.help.player": "Giocatore nel livello\n---------------------\nUn livello pu\u00F2 contenere una posizione iniziale del Giocatore.\n- Seleziona il giocatore per spostarlo o modificare il suo collider.\n- Usa Posiziona/Sposta giocatore dal pannello sinistro per posizionarlo rapidamente.\n\nI dati del giocatore come armi e tuning sono globali (player.json) e si modificano nell\u0027Editor Giocatore.",
+    "editor.help.playerEditor": "Editor Giocatore\n----------------\nL\u0027Editor Giocatore modifica player.json (config globale del giocatore).\n- Usa la lista per scegliere un\u0027arma; modifica nome/percorso/cadenza di fuoco e se \u00E8 abilitata.\n- Scegli: copia un PNG in Content/Player/Gun e aggiorna il percorso dello sprite dell\u0027arma.\n- Tuning: modifica i valori numerici di tuning (salto, velocit\u00E0, FPS animazione, ecc.).\n- Salva scrive in Content/Player/Saves/player.json.",
+    "editor.help.settings": "Impostazioni (pannello destro)\n------------------------------\n- Collider (F1): mostra/nasconde l\u0027overlay dei collider.\n- Griglia (F2): mostra l\u0027overlay della griglia sulla canvas.\n\nRoot dei contenuti\n------------------\nLa Root dei Contenuti \u00E8 la cartella che contiene i Content di gioco (Livelli, Sfondi, Font, ecc.).\n- Clicca sulla casella Root Contenuti per aprire il selettore cartelle.\n- Oppure clicca Scegli per aprire il selettore cartelle.\nSe la Root Contenuti \u00E8 sbagliata, gli asset non verranno mostrati e il salvataggio/caricamento pu\u00F2 fallire.",
     "editor.help.none": "Nessun contenuto di aiuto.",
-
     "editor.top.levelLabel": "Livello:",
     "editor.top.editLevel": "Modifica livello",
     "editor.top.save": "Salva",
@@ -111,37 +101,30 @@
     "editor.top.uploadBackground": "Carica sfondo",
     "editor.top.uploadTile": "Carica tile",
     "editor.top.uploadObject": "Carica oggetto",
-
     "editor.dialog.chooseContentRoot.description": "Scegli la cartella Content del gioco",
     "editor.dialog.pickPng.title": "Scegli un file PNG",
     "editor.dialog.pickPng.filter": "File PNG (*.png)|*.png",
-
     "editor.assetKind.tile": "Tile",
     "editor.assetKind.object": "Oggetto",
     "editor.assetKind.background": "Sfondo",
-
     "editor.toast.noLevelSelected": "Nessun livello selezionato",
     "editor.toast.unknownAssetKind": "Tipo di asset sconosciuto",
     "editor.toast.fileMissing": "Il file non esiste",
     "editor.toast.onlyPngSupported": "Sono supportati solo file PNG",
     "editor.toast.uploadFailed": "Caricamento non riuscito: {0}",
     "editor.toast.uploaded": "Caricato {0}: {1}",
-
     "editor.toast.contentRootMissing": "La cartella Root Contenuti non esiste",
     "editor.toast.contentRootNotContent": "La cartella selezionata non sembra essere Content (mancano Levels/Backgrounds)",
     "editor.toast.contentRootUpdated": "Root Contenuti aggiornata",
-
     "editor.toast.invalidFileName": "Nome file non valido",
     "editor.toast.copyFailed": "Copia non riuscita: {0}",
     "editor.toast.audioUnavailable": "Audio non disponibile",
     "editor.toast.playFailed": "Riproduzione non riuscita: {0}",
-
-    "editor.toast.playerCannotPlaceOnTile": "Il giocatore non può essere posizionato su una tile",
+    "editor.toast.playerCannotPlaceOnTile": "Il giocatore non pu\u00F2 essere posizionato su una tile",
     "editor.toast.levelMustHavePlayer": "Il livello deve avere un giocatore",
     "editor.toast.levelSavedSuccessfully": "Salvato {0} correttamente",
     "editor.toast.saveFailed": "Salvataggio non riuscito: {0}",
     "editor.toast.loadLevelFailed": "Caricamento livello non riuscito: {0}",
-
     "editor.left.player": "Giocatore",
     "editor.left.movePlayer": "Sposta giocatore",
     "editor.left.placePlayer": "Posiziona giocatore",
@@ -151,11 +134,9 @@
     "editor.left.objectBlank": "Oggetto/Vuoto",
     "editor.left.enemies": "Nemici",
     "editor.left.enemyPrefix": "Nemico",
-
     "editor.right.inspector": "Ispettore",
     "editor.right.preview": "Anteprima",
     "editor.right.settings": "Impostazioni",
-
     "editor.field.posX": "Pos X",
     "editor.field.posY": "Pos Y",
     "editor.field.colX": "Col X",
@@ -178,26 +159,20 @@
     "editor.field.textureColon": "Texture:",
     "editor.field.enabled": "Abilitato",
     "editor.field.sprite": "Sprite",
-
     "editor.section.sounds": "Suoni",
     "editor.sfx.previewJump": "Anteprima salto",
     "editor.sfx.previewShoot": "Anteprima sparo",
     "editor.sfx.previewHit": "Anteprima colpo",
     "editor.sfx.previewDead": "Anteprima morte",
-
     "editor.settings.colliders": "Collider (F1)",
     "editor.settings.grid": "Griglia (F2)",
     "editor.settings.contentRoot": "Root Contenuti",
-
     "editor.button.choose": "Scegli",
     "editor.button.pick": "Scegli",
-
     "editor.value.blankParen": "(vuoto)",
     "editor.value.noneParen": "(nessuno)",
-
     "editor.canvas.emptyHint": "Seleziona un livello e clicca Modifica livello.",
     "editor.canvas.status": "Tile: {0},{1}  Cam: {2:0},{3:0}",
-
     "editor.playerEditor.title": "Editor Giocatore",
     "editor.playerEditor.save": "Salva",
     "editor.playerEditor.saveDirty": "Salva*",
@@ -218,7 +193,6 @@
     "editor.playerEditor.field.lifePoints": "Punti vita",
     "editor.playerEditor.field.lives": "Vite",
     "editor.playerEditor.gun.defaultName": "Arma {0}",
-
     "editor.interaction.none": "Nessuna",
     "editor.interaction.levelEnd": "Fine livello",
     "editor.interaction.checkpoint": "Checkpoint",
@@ -230,11 +204,9 @@
     "editor.interaction.removeLives": "Rimuovi vite",
     "editor.interaction.instaDeath": "Morte istantanea",
     "editor.interaction.weaponPickup": "Raccolta arma",
-
     "editor.enemyType.patrol": "Pattuglia",
     "editor.enemyType.charger": "Assaltatore",
     "editor.enemyType.turret": "Torretta",
-
     "editor.playerAnim.idle": "Inattivo",
     "editor.playerAnim.walk": "Cammina",
     "editor.playerAnim.run": "Corri",

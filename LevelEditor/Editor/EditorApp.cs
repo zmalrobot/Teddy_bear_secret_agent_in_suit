@@ -736,7 +736,7 @@ public sealed class EditorApp : IDisposable
                 sb,
                 ui,
                 new Vector2(newRect.Right + 20, y + 6),
-                _loc.F("editor.top.editing", "Editing: {0}", _loadedLevelKey));
+                _loc.F("editor.top.editing", "Editing: {0}", _loadedLevelKey ?? string.Empty));
         }
     }
 
@@ -747,14 +747,16 @@ public sealed class EditorApp : IDisposable
         const int padRight = 10;
         const int gap = 8;
         const int w = 160;
+        const int langW = 48;
         const int helpW = 32;
-        var total = w * 3 + gap * 3 + helpW;
+        var total = w * 3 + gap * 4 + langW + helpW;
         var startX = topBar.Right - padRight - total;
 
         var bgRect = new Rectangle(startX, y, w, TopBarButtonHeight);
         var tileRect = new Rectangle(bgRect.Right + gap, y, w, TopBarButtonHeight);
         var objRect = new Rectangle(tileRect.Right + gap, y, w, TopBarButtonHeight);
-        var helpRect = new Rectangle(objRect.Right + gap, y, helpW, TopBarButtonHeight);
+        var langRect = new Rectangle(objRect.Right + gap, y, langW, TopBarButtonHeight);
+        var helpRect = new Rectangle(langRect.Right + gap, y, helpW, TopBarButtonHeight);
 
         if (Widgets.Button(sb, ui, bgRect, _loc.T("editor.top.uploadBackground", "Upload Background"), enabled: enabled))
         {
@@ -769,6 +771,12 @@ public sealed class EditorApp : IDisposable
         if (Widgets.Button(sb, ui, objRect, _loc.T("editor.top.uploadObject", "Upload Object"), enabled: enabled))
         {
             UploadAssetForSelectedLevel(AssetKind.Object);
+        }
+
+        if (Widgets.Button(sb, ui, langRect, _loc.Iso2, enabled: true))
+        {
+            _loc.CycleToNextLanguageByIso2();
+            EnsureLocalizedCaches();
         }
 
         if (Widgets.Button(sb, ui, helpRect, "?", enabled: true))
@@ -2178,7 +2186,7 @@ public sealed class EditorApp : IDisposable
                 var path = Path.Combine(sfxRoot, fileName);
                 if (!_soundPlayer.TryPlay(path, volume: 1f, out var error))
                 {
-                    ShowToast(_loc.F("editor.toast.playFailed", "Play failed: {0}", error), new Color(255, 220, 200));
+                    ShowToast(_loc.F("editor.toast.playFailed", "Play failed: {0}", error ?? string.Empty), new Color(255, 220, 200));
                 }
             }
         }
