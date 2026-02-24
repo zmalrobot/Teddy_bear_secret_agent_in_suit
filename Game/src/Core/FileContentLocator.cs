@@ -12,6 +12,10 @@ public static class FileContentLocator
     private const string LegacyAppDataFolderName = "KillTheBrainrot";
     private static readonly string[] MusicExtensions = { ".wav", ".ogg", ".mp3" };
 
+    private const string SavesFolderName = "Saves";
+    private const string PlayerSaveFileName = "player.json";
+    private const string DefaultSaveFileName = "default.json";
+
     public static string? TryGetContentRoot()
     {
         var baseDir = AppContext.BaseDirectory;
@@ -110,42 +114,80 @@ public static class FileContentLocator
         }
     }
 
+    public static string? TryGetSavesRoot(bool createIfMissing = false)
+    {
+        var root = TryGetContentRoot();
+        if (root == null)
+        {
+            return null;
+        }
+
+        var path = Path.Combine(root, SavesFolderName);
+        if (Directory.Exists(path))
+        {
+            return path;
+        }
+
+        if (!createIfMissing)
+        {
+            return path;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(path);
+            return path;
+        }
+        catch (Exception ex)
+        {
+            StructuredLog.Error("Persistence", nameof(FileContentLocator), nameof(TryGetSavesRoot), "Failed to create saves root directory", ex, new { path });
+            return null;
+        }
+    }
+
+    public static string? TryGetDefaultPlayerProgressPath()
+    {
+        var root = TryGetSavesRoot(createIfMissing: false);
+        if (root == null)
+        {
+            return null;
+        }
+
+        return Path.Combine(root, DefaultSaveFileName);
+    }
+
     public static string? TryGetPlayerProgressPath(bool createDirectories = false)
+    {
+        var root = TryGetSavesRoot(createIfMissing: createDirectories);
+        if (root == null)
+        {
+            return null;
+        }
+
+        return Path.Combine(root, PlayerSaveFileName);
+    }
+
+    public static string? TryGetLegacyPlayerProgressPath()
     {
         try
         {
             var baseDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrWhiteSpace(baseDir))
             {
-                StructuredLog.Warn("Persistence", nameof(FileContentLocator), nameof(TryGetPlayerProgressPath), "LocalApplicationData path unavailable");
                 return null;
             }
 
-            var dir = Path.Combine(baseDir, AppDataFolderName);
-            var path = Path.Combine(dir, "player.json");
-            if (File.Exists(path))
+            var primary = Path.Combine(baseDir, AppDataFolderName, "player.json");
+            if (File.Exists(primary))
             {
-                return path;
+                return primary;
             }
 
-            // Backward-compat: read existing saves from the legacy folder.
-            var legacyPath = Path.Combine(baseDir, LegacyAppDataFolderName, "player.json");
-            if (!createDirectories && File.Exists(legacyPath))
-            {
-                return legacyPath;
-            }
-
-            if (createDirectories)
-            {
-                Directory.CreateDirectory(dir);
-                return path;
-            }
-
-            return File.Exists(legacyPath) ? legacyPath : path;
+            var legacy = Path.Combine(baseDir, LegacyAppDataFolderName, "player.json");
+            return File.Exists(legacy) ? legacy : null;
         }
-        catch (Exception ex)
+        catch
         {
-            StructuredLog.Error("Persistence", nameof(FileContentLocator), nameof(TryGetPlayerProgressPath), "Failed to get player progress path", ex, new { createDirectories });
             return null;
         }
     }

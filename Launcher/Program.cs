@@ -16,7 +16,8 @@ public static class Program
 {
     public static int Main(string[] args)
     {
-        var preferred = TryLoadPreferredRenderer() ?? RendererBackend.OpenGL;
+        var baseDir = AppContext.BaseDirectory;
+        var preferred = TryLoadPreferredRenderer(baseDir) ?? RendererBackend.OpenGL;
         var forceSoftwareGl = preferred == RendererBackend.Software && !OperatingSystem.IsWindows();
         if (preferred == RendererBackend.Software)
         {
@@ -28,7 +29,6 @@ public static class Program
             preferred = RendererBackend.OpenGL;
         }
 
-        var baseDir = AppContext.BaseDirectory;
         var target = ResolveGameExecutable(baseDir, preferred);
         if (target == null)
         {
@@ -131,10 +131,20 @@ public static class Program
         return null;
     }
 
-    private static RendererBackend? TryLoadPreferredRenderer()
+    private static RendererBackend? TryLoadPreferredRenderer(string baseDir)
     {
         try
         {
+            // New location: <install>/Content/Saves/player.json
+            if (!string.IsNullOrWhiteSpace(baseDir))
+            {
+                var inContent = Path.Combine(baseDir, "Content", "Saves", "player.json");
+                if (File.Exists(inContent))
+                {
+                    return TryParseRendererFromPlayerSave(inContent);
+                }
+            }
+
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrWhiteSpace(local))
             {
@@ -151,43 +161,48 @@ public static class Program
                 }
             }
 
-            using var stream = File.OpenRead(path);
-            using var doc = JsonDocument.Parse(stream, new JsonDocumentOptions
-            {
-                AllowTrailingCommas = true,
-                CommentHandling = JsonCommentHandling.Skip
-            });
-
-            if (!doc.RootElement.TryGetProperty("Settings", out var settings))
-            {
-                return null;
-            }
-
-            if (!TryGetPropertyCaseInsensitive(settings, "Renderer", out var rendererProp))
-            {
-                return null;
-            }
-
-            if (rendererProp.ValueKind == JsonValueKind.Number && rendererProp.TryGetInt32(out var n))
-            {
-                return Enum.IsDefined(typeof(RendererBackend), n) ? (RendererBackend)n : null;
-            }
-
-            if (rendererProp.ValueKind == JsonValueKind.String)
-            {
-                var s = rendererProp.GetString();
-                if (Enum.TryParse<RendererBackend>(s, ignoreCase: true, out var parsed))
-                {
-                    return parsed;
-                }
-            }
-
-            return null;
+            return TryParseRendererFromPlayerSave(path);
         }
         catch
         {
             return null;
         }
+    }
+
+    private static RendererBackend? TryParseRendererFromPlayerSave(string path)
+    {
+        using var stream = File.OpenRead(path);
+        using var doc = JsonDocument.Parse(stream, new JsonDocumentOptions
+        {
+            AllowTrailingCommas = true,
+            CommentHandling = JsonCommentHandling.Skip
+        });
+
+        if (!doc.RootElement.TryGetProperty("Settings", out var settings))
+        {
+            return null;
+        }
+
+        if (!TryGetPropertyCaseInsensitive(settings, "Renderer", out var rendererProp))
+        {
+            return null;
+        }
+
+        if (rendererProp.ValueKind == JsonValueKind.Number && rendererProp.TryGetInt32(out var n))
+        {
+            return Enum.IsDefined(typeof(RendererBackend), n) ? (RendererBackend)n : null;
+        }
+
+        if (rendererProp.ValueKind == JsonValueKind.String)
+        {
+            var s = rendererProp.GetString();
+            if (Enum.TryParse<RendererBackend>(s, ignoreCase: true, out var parsed))
+            {
+                return parsed;
+            }
+        }
+
+        return null;
     }
 
     private static bool TryGetPropertyCaseInsensitive(JsonElement obj, string name, out JsonElement value)

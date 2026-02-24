@@ -1,0 +1,70 @@
+{
+  "LifePoints": 5,
+  "Lives": 5,
+  "Settings": {
+    "Renderer": 1,
+    "VSync": true,
+    "MaxFramerate": 60,
+    "PlayerCharacter": 0,
+    "PlayerGun": "",
+    "Locale": "en_EN",
+    "Resolution": {
+      "X": 1280,
+      "Y": 720
+    },
+    "WindowMode": 0,
+    "PreferredAdapterIndex": 0,
+    "AudioEnabled": true,
+    "MasterVolume": 1.0,
+    "MusicVolume": 1.0,
+    "ShowFps": false
+  },
+  "Levels": [
+    {
+      "LevelOrder": 1,
+      "LevelAvaiable": true,
+      "LevelCurrent": true
+    },
+    {
+      "LevelOrder": 2,
+      "LevelAvaiable": false,
+      "LevelCurrent": false
+    },
+    {
+      "LevelOrder": 3,
+      "LevelAvaiable": false,
+      "LevelCurrent": false
+    },
+    {
+      "LevelOrder": 4,
+      "LevelAvaiable": false,
+      "LevelCurrent": false
+    },
+    {
+      "LevelOrder": 5,
+      "LevelAvaiable": false,
+      "LevelCurrent": false
+    },
+    {
+      "LevelOrder": 6,
+      "LevelAvaiable": false,
+      "LevelCurrent": false
+    },
+    {
+      "LevelOrder": 7,
+      "LevelAvaiable": false,
+      "LevelCurrent": false
+    },
+    {
+      "LevelOrder": 8,
+      "LevelAvaiable": false,
+      "LevelCurrent": false
+    }
+  ],
+  "Guns": [
+    {
+      "Name": "Rife",
+      "Enabled": true
+    }
+  ]
+}

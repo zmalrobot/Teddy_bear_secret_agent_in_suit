@@ -23,6 +23,19 @@ public static class PlayerProgressCatalog
 
     public static PlayerProgress Current { get; private set; } = new();
 
+    private static bool _loadedAtLeastOnce;
+
+    public static void EnsureLoadedFromDisk()
+    {
+        if (_loadedAtLeastOnce)
+        {
+            return;
+        }
+
+        _loadedAtLeastOnce = true;
+        Current = TryLoadFromDisk() ?? new PlayerProgress();
+    }
+
     public static bool TryLoadSettingsInto(GameSettings settings)
     {
         try
@@ -85,6 +98,7 @@ public static class PlayerProgressCatalog
 
     public static void EnsureLoaded(IReadOnlyList<LevelConfig> levels)
     {
+        _loadedAtLeastOnce = true;
         var loaded = TryLoadFromDisk();
         if (loaded == null)
         {
@@ -339,7 +353,7 @@ public static class PlayerProgressCatalog
     {
         try
         {
-            var path = FileContentLocator.TryGetPlayerProgressPath();
+            var path = TryEnsurePlayerSaveExists();
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             {
                 return null;
@@ -374,5 +388,67 @@ public static class PlayerProgressCatalog
             StructuredLog.Error("Persistence", nameof(PlayerProgressCatalog), nameof(TrySaveToDisk), "Failed to save player progress", ex);
             return false;
         }
+    }
+
+    public static bool TrySetGunEnabled(string gunName, bool enabled)
+    {
+        if (string.IsNullOrWhiteSpace(gunName))
+        {
+            return false;
+        }
+
+        // Ensure Current is populated so we don't wipe out existing progress.
+        var loaded = TryLoadFromDisk();
+        if (loaded != null)
+        {
+            Current = loaded;
+        }
+
+        Current.Guns ??= new List<PlayerGunConfig>();
+        var entry = Current.Guns.FirstOrDefault(g => string.Equals(g.Name, gunName, StringComparison.OrdinalIgnoreCase));
+        if (entry == null)
+        {
+            entry = new PlayerGunConfig { Name = gunName };
+            Current.Guns.Add(entry);
+        }
+
+        entry.Enabled = enabled;
+        return SaveCurrent();
+    }
+
+    public static bool TryUnlockGun(string gunName)
+    {
+        return TrySetGunEnabled(gunName, enabled: true);
+    }
+
+    private static string? TryEnsurePlayerSaveExists()
+    {
+        var playerPath = FileContentLocator.TryGetPlayerProgressPath(createDirectories: true);
+        if (string.IsNullOrWhiteSpace(playerPath))
+        {
+            return null;
+        }
+
+        if (File.Exists(playerPath))
+        {
+            return playerPath;
+        }
+
+        try
+        {
+            // Required behavior: if player save doesn't exist, clone the default.
+            var def = FileContentLocator.TryGetDefaultPlayerProgressPath();
+            if (!string.IsNullOrWhiteSpace(def) && File.Exists(def))
+            {
+                File.Copy(def, playerPath, overwrite: true);
+                return playerPath;
+            }
+        }
+        catch (Exception ex)
+        {
+            StructuredLog.Error("Persistence", nameof(PlayerProgressCatalog), nameof(TryEnsurePlayerSaveExists), "Failed to ensure player save exists", ex);
+        }
+
+        return playerPath;
     }
 }

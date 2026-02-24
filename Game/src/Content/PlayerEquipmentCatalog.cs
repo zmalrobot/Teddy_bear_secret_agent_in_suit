@@ -13,12 +13,27 @@ public static class PlayerEquipmentCatalog
 {
     public static IReadOnlyList<PlayerGunConfig> GetConfiguredGuns(bool enabledOnly = true)
     {
+        PlayerProgressCatalog.EnsureLoadedFromDisk();
+
         var guns = PlayerConfigCatalog.Guns ?? new List<PlayerGunConfig>();
+
+        var enabledMap = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        var progressGuns = PlayerProgressCatalog.Current?.Guns;
+        if (progressGuns != null)
+        {
+            foreach (var g in progressGuns)
+            {
+                if (!string.IsNullOrWhiteSpace(g.Name))
+                {
+                    enabledMap[g.Name] = g.Enabled;
+                }
+            }
+        }
 
         IEnumerable<PlayerGunConfig> query = guns;
         if (enabledOnly)
         {
-            query = query.Where(g => g.Enabled);
+            query = query.Where(g => !string.IsNullOrWhiteSpace(g.Name) && enabledMap.TryGetValue(g.Name, out var e) && e);
         }
 
         return query
@@ -34,8 +49,16 @@ public static class PlayerEquipmentCatalog
         var guns = GetConfiguredGuns(enabledOnly: true);
         if (guns.Count == 0)
         {
-            gun = null;
-            return false;
+            // Safety fallback: if progress data disables everything, still return a deterministic gun.
+            var any = GetConfiguredGuns(enabledOnly: false);
+            if (any.Count == 0)
+            {
+                gun = null;
+                return false;
+            }
+
+            gun = any[0];
+            return true;
         }
 
         gun = guns[0];

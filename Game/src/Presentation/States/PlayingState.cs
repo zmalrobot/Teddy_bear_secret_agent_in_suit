@@ -1104,6 +1104,9 @@ public sealed class PlayingState : IGameState
             return;
         }
 
+        // Persist unlock.
+        PlayerProgressCatalog.TryUnlockGun(gun.Name);
+
         _context.Settings.PlayerGun = gun.Path;
         PlayerProgressCatalog.TrySaveSettings(_context.Settings);
         ApplyPlayerEquipment(force: true);
