@@ -97,6 +97,8 @@ public sealed class Player : Entity
 
     public event Action<Bullet>? BulletFired;
     public event Action<int>? ScoreBonusAwarded;
+    public event Action? Jumped;
+    public event Action? Died;
 
     public int Health => _health;
     public int MaxHitPoints => _tuning.MaxHealth;
@@ -378,6 +380,7 @@ public sealed class Player : Entity
         {
             Velocity = new Vector2(Velocity.X, -_tuning.JumpStrength);
             _isGrounded = false;
+            Jumped?.Invoke();
         }
 
         Velocity = new Vector2(Velocity.X, Velocity.Y + _tuning.Gravity * dt);
@@ -698,6 +701,9 @@ public sealed class Player : Entity
     {
         _state = PlayerState.Dead;
         Velocity = Vector2.Zero;
+
+        // Fire before the timer-based deactivate so gameplay can react immediately.
+        Died?.Invoke();
 
         if (Animator != null && _hasSheetClips)
         {

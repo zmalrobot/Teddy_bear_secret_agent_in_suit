@@ -12,6 +12,7 @@ using BlipBlopClone.Services.Audio;
 using BlipBlopClone.Core.Localization;
 using BlipBlopClone.Core.Levels;
 using BlipBlopClone.Core.Player;
+using BlipBlopClone.Content;
 using BlipBlopClone.Services.Diagnostics;
 using BlipBlopClone.Services.Platform;
 using Common.Platform.Windows;
@@ -210,6 +211,10 @@ public class Game1 : Game
 
         _soundManager.SetVolumes(_settings.MasterVolume, _settings.MusicVolume);
         _soundManager.Enabled = _settings.AudioEnabled;
+
+        // SFX are loaded from disk (no MGCB pipeline). Player SFX are required.
+        PlayerSoundEffectCatalog.RegisterAll(_soundManager);
+
         _context = new GameContext(Content, _graphics, GraphicsDevice, Window, _spriteBatch, _inputService, _camera, _collisionSystem, _animationSystem, _soundManager, _localization, Exit, _settings);
         _stateManager.Push(new LoadingState(_context, _stateManager));
 

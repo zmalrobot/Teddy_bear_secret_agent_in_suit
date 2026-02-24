@@ -47,6 +47,14 @@
         "Group-Object": true,
         "Get-NormalizedContent": true,
         "dotnet new": true,
-        "dotnet sln": true
+        "dotnet sln": true,
+        "/^pwsh -NoProfile -ExecutionPolicy Bypass -File \"Tools\\\\GeneratePlayerSfx\\.ps1\"$/": {
+            "approve": true,
+            "matchCommandLine": true
+        },
+        "/^powershell -NoProfile -ExecutionPolicy Bypass -File \"Tools\\\\GeneratePlayerSfx\\.ps1\"$/": {
+            "approve": true,
+            "matchCommandLine": true
+        }
     }
 }

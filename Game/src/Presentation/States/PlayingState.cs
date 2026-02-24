@@ -158,6 +158,8 @@ public sealed class PlayingState : IGameState
 
         ApplyPlayerEquipment(force: true);
         _player.BulletFired += OnPlayerBulletFired;
+        _player.Jumped += OnPlayerJumped;
+        _player.Died += OnPlayerDied;
 
         _particleSystem = new ParticleSystem(_pixelTexture!);
         _powerUpSystem = new PowerUpSystem(_powerUpTexture!);
@@ -231,6 +233,8 @@ public sealed class PlayingState : IGameState
         if (_player != null)
         {
             _player.BulletFired -= OnPlayerBulletFired;
+            _player.Jumped -= OnPlayerJumped;
+            _player.Died -= OnPlayerDied;
         }
 
         DisposeTexture(ref _playerTexture);
@@ -583,7 +587,7 @@ public sealed class PlayingState : IGameState
 
     private void OnPlayerDamaged(Vector2 direction)
     {
-        _context.SoundManager.PlaySoundEffect("player_hit");
+        _context.SoundManager.PlaySoundEffect(PlayerSoundEffectCatalog.KeyHit);
         _context.Camera.Shake(6f, 0.18f);
 
         StructuredLog.Warn("Gameplay", nameof(PlayingState), nameof(OnPlayerDamaged), "Player damaged event", new
@@ -608,12 +612,22 @@ public sealed class PlayingState : IGameState
 
     private void OnPlayerBulletFired(Bullet bullet)
     {
-        _context.SoundManager.PlaySoundEffect("player_shoot");
+        _context.SoundManager.PlaySoundEffect(PlayerSoundEffectCatalog.KeyShoot);
 
         if (StructuredLog.ShouldLogEveryNFrames("Audio.PlayerShoot", 10))
         {
             StructuredLog.Debug("Audio", nameof(PlayingState), nameof(OnPlayerBulletFired), "Player shoot SFX", new { bulletId = bullet.Id.ToString() }, _player?.Id.ToString());
         }
+    }
+
+    private void OnPlayerJumped()
+    {
+        _context.SoundManager.PlaySoundEffect(PlayerSoundEffectCatalog.KeyJump);
+    }
+
+    private void OnPlayerDied()
+    {
+        _context.SoundManager.PlaySoundEffect(PlayerSoundEffectCatalog.KeyDead);
     }
 
     private void CreateRuntimeTextures()
@@ -952,6 +966,7 @@ public sealed class PlayingState : IGameState
 
             case "RemoveLifePoint":
                 player.TakeDamage(1);
+                _context.SoundManager.PlaySoundEffect(PlayerSoundEffectCatalog.KeyHit);
                 v.Consumed = true;
                 break;
 

@@ -27,6 +27,7 @@ public sealed class EditorApp : IDisposable
     private PrimitiveRenderer? _primitives;
     private TextureCache? _textures;
     private DynamicSpriteFont? _font;
+    private EditorSoundPlayer? _soundPlayer;
 
     private object? _focusedControl;
 
@@ -237,6 +238,9 @@ public sealed class EditorApp : IDisposable
         _primitives = new PrimitiveRenderer(gd);
         _textures = new TextureCache();
         _textures.Initialize(gd);
+
+        _soundPlayer?.Dispose();
+        _soundPlayer = new EditorSoundPlayer();
 
         // Runtime font (no MGCB). Uses Content/Fonts/*.ttf
         var fontPath = Path.Combine(_paths.ContentRoot, "Fonts", "PixelifySans-Regular.ttf");
@@ -1768,6 +1772,20 @@ public sealed class EditorApp : IDisposable
         ui.Primitives.FillRect(sb, new Rectangle(rect.X + pad, (int)y, rect.Width - pad * 2, 1), new Color(60, 60, 66));
         y += 14;
 
+        // Sounds
+        Widgets.Label(sb, ui, new Vector2(x, y), "Sounds", labelColor);
+        y += 24;
+
+        var sfxRoot = Path.Combine(_paths.ContentRoot, "SounEffects", "Player");
+        y = DrawSfxPreviewButton(sb, ui, rect, x, y, sfxRoot, "Jump.wav", "Preview Jump");
+        y = DrawSfxPreviewButton(sb, ui, rect, x, y, sfxRoot, "Shoot.wav", "Preview Shoot");
+        y = DrawSfxPreviewButton(sb, ui, rect, x, y, sfxRoot, "Hit.wav", "Preview Hit");
+        y = DrawSfxPreviewButton(sb, ui, rect, x, y, sfxRoot, "Dead.wav", "Preview Dead");
+
+        y += 6;
+        ui.Primitives.FillRect(sb, new Rectangle(rect.X + pad, (int)y, rect.Width - pad * 2, 1), new Color(60, 60, 66));
+        y += 14;
+
         // Tuning
         Widgets.Label(sb, ui, new Vector2(x, y), "Tuning", labelColor);
         y += 26;
@@ -1795,6 +1813,28 @@ public sealed class EditorApp : IDisposable
         }
 
         return tuningRect;
+    }
+
+    private float DrawSfxPreviewButton(SpriteBatch sb, UiContext ui, Rectangle panelRect, float x, float y, string sfxRoot, string fileName, string label)
+    {
+        var buttonRect = new Rectangle((int)x, (int)y, panelRect.Width - 20, 26);
+        if (Widgets.Button(sb, ui, buttonRect, label, enabled: _soundPlayer is not null))
+        {
+            if (_soundPlayer == null)
+            {
+                ShowToast("Audio unavailable", new Color(255, 220, 200));
+            }
+            else
+            {
+                var path = Path.Combine(sfxRoot, fileName);
+                if (!_soundPlayer.TryPlay(path, volume: 1f, out var error))
+                {
+                    ShowToast($"Play failed: {error}", new Color(255, 220, 200));
+                }
+            }
+        }
+
+        return y + 30;
     }
 
     private void DrawPlayerEditorTuningScrollable(SpriteBatch sb, UiContext ui, Rectangle tuningRect, PlayerConfigFile cfg)
@@ -3689,6 +3729,10 @@ public sealed class EditorApp : IDisposable
                 _textures.Initialize(_gd);
         }
 
+        // Clear cached audio too (paths are rooted in ContentRoot).
+        _soundPlayer?.Dispose();
+        _soundPlayer = new EditorSoundPlayer();
+
         _playerIdleSheetPathCached = null;
         _playerIdleSourceCached = null;
         _playerIdleResolvedPathCached = null;
@@ -4009,5 +4053,6 @@ public sealed class EditorApp : IDisposable
 
         _textures?.Dispose();
         _primitives?.Dispose();
+        _soundPlayer?.Dispose();
     }
 }
