@@ -179,14 +179,21 @@ public static class Widgets
 
         var paddingX = 8;
         var paddingY = 6;
+
+        const int scrollbarW = 12;
+        const int scrollbarGap = 6;
+
         var inner = new Rectangle(rect.X + 1, rect.Y + 1, Math.Max(0, rect.Width - 2), Math.Max(0, rect.Height - 2));
-        var maxWidth = Math.Max(1, inner.Width - paddingX * 2);
+        var barRect = new Rectangle(inner.Right - scrollbarW - 1, inner.Y + 1, scrollbarW, Math.Max(0, inner.Height - 2));
+        var textInner = new Rectangle(inner.X, inner.Y, Math.Max(0, inner.Width - scrollbarW - scrollbarGap), inner.Height);
+        var maxWidth = Math.Max(1, textInner.Width - paddingX * 2);
         var lineHeight = (int)Math.Ceiling(ui.Measure("Ay").Y);
         lineHeight = Math.Max(1, lineHeight);
 
         var lines = WrapTextParagraphs(ui, text ?? string.Empty, maxWidth);
         var totalHeight = Math.Max(0, lines.Count * lineHeight);
-        var maxScroll = Math.Max(0, totalHeight - inner.Height);
+        var maxScroll = Math.Max(0, totalHeight - textInner.Height);
+        var canScroll = maxScroll > 0;
 
         if (ui.Input.ScrollWheelDelta != 0 && hovered)
         {
@@ -197,19 +204,53 @@ public static class Widgets
 
         // Avoid drawing partially visible lines (no per-widget scissor; scissor is captured at Begin()).
         var startIndex = scrollY / lineHeight;
-        var y = inner.Y + paddingY - (scrollY % lineHeight);
+        var y = textInner.Y + paddingY - (scrollY % lineHeight);
 
-        for (var i = startIndex; i < lines.Count && y < inner.Bottom; i++)
+        for (var i = startIndex; i < lines.Count && y < textInner.Bottom; i++)
         {
-            var lineRect = new Rectangle(inner.X, y, inner.Width, lineHeight);
-            var fullyVisible = lineRect.Y >= inner.Y && lineRect.Bottom <= inner.Bottom;
+            var lineRect = new Rectangle(textInner.X, y, textInner.Width, lineHeight);
+            var fullyVisible = lineRect.Y >= textInner.Y && lineRect.Bottom <= textInner.Bottom;
             if (fullyVisible)
             {
-                sb.DrawString(ui.Font, lines[i], new Vector2(inner.X + paddingX, y), new Color(230, 230, 230));
+                sb.DrawString(ui.Font, lines[i], new Vector2(textInner.X + paddingX, y), new Color(230, 230, 230));
             }
 
             y += lineHeight;
         }
+
+        // Scrollbar (visual only)
+        var barBg = canScroll ? new Color(30, 30, 36) : new Color(26, 26, 30);
+        var barBorder = canScroll ? new Color(90, 90, 98) : new Color(60, 60, 66);
+        ui.Primitives.FillRect(sb, barRect, barBg);
+        ui.Primitives.DrawRect(sb, barRect, barBorder);
+
+        var thumbMargin = 2;
+        var thumbArea = new Rectangle(barRect.X + thumbMargin, barRect.Y + thumbMargin, Math.Max(1, barRect.Width - thumbMargin * 2), Math.Max(1, barRect.Height - thumbMargin * 2));
+
+        int thumbH;
+        int thumbY;
+        if (!canScroll)
+        {
+            thumbH = thumbArea.Height;
+            thumbY = thumbArea.Y;
+        }
+        else
+        {
+            var ratio = totalHeight <= 0 ? 1f : Math.Clamp(textInner.Height / (float)totalHeight, 0.05f, 1f);
+            thumbH = (int)MathF.Round(thumbArea.Height * ratio);
+            thumbH = Math.Clamp(thumbH, 18, thumbArea.Height);
+
+            var t = maxScroll <= 0 ? 0f : Math.Clamp(scrollY / (float)maxScroll, 0f, 1f);
+            thumbY = thumbArea.Y + (int)MathF.Round((thumbArea.Height - thumbH) * t);
+        }
+
+        var thumbRect = new Rectangle(thumbArea.X, thumbY, thumbArea.Width, thumbH);
+        var thumb = canScroll
+            ? (ui.Input.IsMouseOver(barRect) ? new Color(120, 120, 132) : new Color(100, 100, 110))
+            : new Color(55, 55, 62);
+
+        ui.Primitives.FillRect(sb, thumbRect, thumb);
+        ui.Primitives.DrawRect(sb, thumbRect, canScroll ? new Color(90, 90, 98) : new Color(60, 60, 66));
     }
 
     public static int ListBox(SpriteBatch sb, UiContext ui, Rectangle rect, IReadOnlyList<string> items, int selectedIndex, ref int scroll, int itemHeight = 22)
