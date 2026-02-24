@@ -63,6 +63,7 @@ public sealed class ChargerEnemy : Enemy
                 dir = new { x = _chargeDirection.X, y = _chargeDirection.Y }
             }, Id.ToString());
 
+            RaiseShot();
             EmitBullet(_chargeDirection);
         }
         else

@@ -101,6 +101,8 @@ public sealed class PlayingState : IGameState
     private Vector2 _spawnPoint;
     private ParallaxBackground? _background;
 
+    private readonly Dictionary<Guid, Enemy> _enemySfxSubscriptions = new();
+
     public PlayingState(GameContext context, GameStateManager stateManager, LevelConfig? level)
     {
         _context = context;
@@ -174,10 +176,16 @@ public sealed class PlayingState : IGameState
         _world.ScoreAwarded += OnScoreAwarded;
         _world.EnemyDefeated += OnEnemyDefeated;
         _world.EnemyDamaged += OnEnemyDamaged;
+        _world.EnemyAdded += OnEnemyAdded;
         _world.PlayerDamaged += OnPlayerDamaged;
         _world.PowerUpApplied += OnPowerUpApplied;
         var bootstrapEnemies = BuildBootstrapEnemies(_level);
         _world.LoadLevel(_player, bootstrapEnemies: bootstrapEnemies, staticColliders: _levelSolidColliders);
+
+        foreach (var enemy in _world.Enemies)
+        {
+            HookEnemySfx(enemy);
+        }
 
         _context.Camera.ClampToWorldBounds(_levelWorldBounds);
 
@@ -226,9 +234,12 @@ public sealed class PlayingState : IGameState
             _world.ScoreAwarded -= OnScoreAwarded;
             _world.EnemyDefeated -= OnEnemyDefeated;
             _world.EnemyDamaged -= OnEnemyDamaged;
+            _world.EnemyAdded -= OnEnemyAdded;
             _world.PlayerDamaged -= OnPlayerDamaged;
             _world.PowerUpApplied -= OnPowerUpApplied;
         }
+
+        UnhookAllEnemySfx();
 
         if (_player != null)
         {
@@ -571,7 +582,6 @@ public sealed class PlayingState : IGameState
 
     private void OnEnemyDefeated(Vector2 position)
     {
-        _context.SoundManager.PlaySoundEffect("enemy_down");
         _context.Camera.Shake(8f, 0.2f);
 
         StructuredLog.Info("Gameplay", nameof(PlayingState), nameof(OnEnemyDefeated), "Enemy defeated event", new
@@ -583,6 +593,65 @@ public sealed class PlayingState : IGameState
     private void OnEnemyDamaged(Vector2 position)
     {
         _context.Camera.Shake(4f, 0.08f);
+    }
+
+    private void OnEnemyAdded(Enemy enemy)
+    {
+        HookEnemySfx(enemy);
+    }
+
+    private void HookEnemySfx(Enemy enemy)
+    {
+        if (enemy == null)
+        {
+            return;
+        }
+
+        if (_enemySfxSubscriptions.ContainsKey(enemy.Id))
+        {
+            return;
+        }
+
+        _enemySfxSubscriptions[enemy.Id] = enemy;
+
+        enemy.Jumped += OnEnemyJumped;
+        enemy.Shot += OnEnemyShot;
+        enemy.Hit += OnEnemyHit;
+        enemy.Died += OnEnemyDied;
+    }
+
+    private void UnhookAllEnemySfx()
+    {
+        foreach (var kvp in _enemySfxSubscriptions)
+        {
+            var enemy = kvp.Value;
+            enemy.Jumped -= OnEnemyJumped;
+            enemy.Shot -= OnEnemyShot;
+            enemy.Hit -= OnEnemyHit;
+            enemy.Died -= OnEnemyDied;
+        }
+
+        _enemySfxSubscriptions.Clear();
+    }
+
+    private void OnEnemyJumped(Enemy enemy)
+    {
+        _context.SoundManager.PlaySoundEffect(EnemySoundEffectCatalog.KeyJump(enemy));
+    }
+
+    private void OnEnemyShot(Enemy enemy)
+    {
+        _context.SoundManager.PlaySoundEffect(EnemySoundEffectCatalog.KeyShoot(enemy));
+    }
+
+    private void OnEnemyHit(Enemy enemy)
+    {
+        _context.SoundManager.PlaySoundEffect(EnemySoundEffectCatalog.KeyHit(enemy));
+    }
+
+    private void OnEnemyDied(Enemy enemy)
+    {
+        _context.SoundManager.PlaySoundEffect(EnemySoundEffectCatalog.KeyDead(enemy));
     }
 
     private void OnPlayerDamaged(Vector2 direction)

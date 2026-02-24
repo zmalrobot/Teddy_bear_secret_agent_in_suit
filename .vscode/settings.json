@@ -55,6 +55,10 @@
         "/^powershell -NoProfile -ExecutionPolicy Bypass -File \"Tools\\\\GeneratePlayerSfx\\.ps1\"$/": {
             "approve": true,
             "matchCommandLine": true
+        },
+        "/^powershell -ExecutionPolicy Bypass -File Tools\\\\GenerateEnemySfx\\.ps1$/": {
+            "approve": true,
+            "matchCommandLine": true
         }
     }
 }

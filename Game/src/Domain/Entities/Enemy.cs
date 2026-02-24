@@ -24,6 +24,10 @@ public abstract class Enemy : Entity
     private bool _isDying;
     private bool _justDefeated;
 
+    // The enemy "type" as authored by Content/Enemies/<typeFolder>.
+    // This maps directly to SounEffects/Enemies/<typeFolder>.
+    public string ContentTypeFolderName { get; private set; } = string.Empty;
+
     // Optional hitbox override authored in the LevelEditor.
     // Stored as a local-space rectangle (offset from Position), so it moves with the enemy.
     private Rectangle? _authoredHitboxLocal;
@@ -45,7 +49,22 @@ public abstract class Enemy : Entity
         }, Id.ToString());
     }
 
+    internal void SetContentTypeFolderName(string folderName)
+    {
+        ContentTypeFolderName = folderName ?? string.Empty;
+    }
+
     public event Action<Bullet>? BulletFired;
+
+    public event Action<Enemy>? Jumped;
+    public event Action<Enemy>? Shot;
+    public event Action<Enemy>? Hit;
+    public event Action<Enemy>? Died;
+
+    protected void RaiseShot()
+    {
+        Shot?.Invoke(this);
+    }
 
     public int Health => _health;
     public int MaxHealth => _maxHealth;
@@ -202,8 +221,16 @@ public abstract class Enemy : Entity
             }
         }
 
+        var wasGrounded = IsGrounded();
+
         UpdateBehavior(gameTime);
         base.Update(gameTime);
+
+        var isGroundedBeforeClamp = IsGrounded();
+        if (wasGrounded && !isGroundedBeforeClamp && Velocity.Y < -1f)
+        {
+            Jumped?.Invoke(this);
+        }
 
         // Keep grounded enemies on the floor.
         var box = BoundingBox;
@@ -216,6 +243,13 @@ public abstract class Enemy : Entity
             Position = new Vector2(Position.X, FloorY - box.Height - offsetY);
             Velocity = new Vector2(Velocity.X, 0f);
         }
+
+    }
+
+    private bool IsGrounded()
+    {
+        // BoundingBox is integer-based, so use a small epsilon.
+        return BoundingBox.Bottom >= FloorY - 0.5f;
     }
 
     protected abstract void UpdateBehavior(GameTime gameTime);
@@ -307,6 +341,8 @@ public abstract class Enemy : Entity
                 Animator?.Play(ClipHurt);
                 Animator?.Restart();
 
+                Hit?.Invoke(this);
+
                 StructuredLog.Info("AI", nameof(Enemy), nameof(TakeDamage), "Enemy life consumed", new
                 {
                     enemyType = GetType().Name,
@@ -326,6 +362,9 @@ public abstract class Enemy : Entity
             Animator?.Play(ClipDeath);
             Animator?.Restart();
 
+            // Fire before timer-based deactivate so gameplay can react immediately.
+            Died?.Invoke(this);
+
             StructuredLog.Info("AI", nameof(Enemy), nameof(TakeDamage), "Enemy defeated", new
             {
                 enemyType = GetType().Name,
@@ -337,6 +376,8 @@ public abstract class Enemy : Entity
 
             return;
         }
+
+        Hit?.Invoke(this);
 
         StructuredLog.Debug("AI", nameof(Enemy), nameof(TakeDamage), "Enemy damaged", new
         {

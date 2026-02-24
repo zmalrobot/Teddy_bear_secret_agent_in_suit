@@ -37,6 +37,8 @@ public sealed class GameWorld
     public event Action<Vector2>? PlayerDamaged;
     public event Action<PowerUpType>? PowerUpApplied;
 
+    public event Action<Enemy>? EnemyAdded;
+
     public GameWorld(
         CollisionSystem collisionSystem,
         AnimationSystem animationSystem,
@@ -119,6 +121,7 @@ public sealed class GameWorld
             case Enemy enemy:
                 _enemies.Add(enemy);
                 enemy.BulletFired += OnEnemyBulletFired;
+                EnemyAdded?.Invoke(enemy);
                 break;
             case Bullet bullet:
                 if (_worldBounds.HasValue)

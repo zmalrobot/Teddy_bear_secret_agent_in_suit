@@ -45,6 +45,7 @@ public sealed class EnemyFactory
         };
 
         enemy.ApplyVisual(visual);
+        enemy.SetContentTypeFolderName(enemyId.ToString());
         enemy.FloorY = DefaultFloorY;
 
         enemy.IsBoss = isBoss;

@@ -930,6 +930,16 @@ public sealed class EditorApp : IDisposable
 
             Widgets.Label(sb, ui, new Vector2(x, y), $"EnemyId: {_selectedEnemy.EnemyId}", new Color(180, 180, 180));
             y += 26;
+
+            // Sounds
+            Widgets.Label(sb, ui, new Vector2(x, y), "Sounds", new Color(220, 220, 220));
+            y += 24;
+
+            var enemySfxRoot = Path.Combine(_paths.ContentRoot, "SounEffects", "Enemies", _selectedEnemy.EnemyId.ToString(CultureInfo.InvariantCulture));
+            y = DrawSfxPreviewButton(sb, ui, rect, x, y, enemySfxRoot, "Jump.wav", "Preview Jump");
+            y = DrawSfxPreviewButton(sb, ui, rect, x, y, enemySfxRoot, "Shoot.wav", "Preview Shoot");
+            y = DrawSfxPreviewButton(sb, ui, rect, x, y, enemySfxRoot, "Hit.wav", "Preview Hit");
+            y = DrawSfxPreviewButton(sb, ui, rect, x, y, enemySfxRoot, "Dead.wav", "Preview Dead");
         }
         else
         {

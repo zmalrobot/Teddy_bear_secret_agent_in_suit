@@ -73,6 +73,7 @@ public sealed class PatrolEnemy : Enemy
         if (_fireTimer <= 0f)
         {
             _fireTimer = _fireIntervalSeconds;
+            RaiseShot();
             EmitBullet(DirectionToPlayer());
         }
     }

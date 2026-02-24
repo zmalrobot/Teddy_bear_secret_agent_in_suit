@@ -52,6 +52,7 @@ public sealed class TurretEnemy : Enemy
             baseDir = new { x = baseDirection.X, y = baseDirection.Y }
         }, Id.ToString());
 
+        RaiseShot();
         EmitBullet(baseDirection);
         var left = new Vector2(baseDirection.X, baseDirection.Y);
         left = Vector2.TransformNormal(left, Matrix.CreateRotationZ(MathHelper.ToRadians(-15f)));

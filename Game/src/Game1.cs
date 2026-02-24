@@ -214,6 +214,7 @@ public class Game1 : Game
 
         // SFX are loaded from disk (no MGCB pipeline). Player SFX are required.
         PlayerSoundEffectCatalog.RegisterAll(_soundManager);
+        EnemySoundEffectCatalog.RegisterAll(_soundManager);
 
         _context = new GameContext(Content, _graphics, GraphicsDevice, Window, _spriteBatch, _inputService, _camera, _collisionSystem, _animationSystem, _soundManager, _localization, Exit, _settings);
         _stateManager.Push(new LoadingState(_context, _stateManager));
