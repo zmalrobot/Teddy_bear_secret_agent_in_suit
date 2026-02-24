@@ -5,12 +5,12 @@ namespace KillTheBrainrot.LevelEditor.Services;
 
 public static class FilePicker
 {
-    public static bool TryPickPng(string? initialDirectory, out string? selectedPath)
+    public static bool TryPickPng(string? initialDirectory, string title, string filter, out string? selectedPath)
     {
         using var dialog = new OpenFileDialog
         {
-            Title = "Choose a PNG file",
-            Filter = "PNG files (*.png)|*.png|All files (*.*)|*.*",
+            Title = title,
+            Filter = filter,
             CheckFileExists = true,
             Multiselect = false
         };

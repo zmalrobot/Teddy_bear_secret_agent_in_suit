@@ -8,6 +8,7 @@ using System.IO;
 using System.Windows.Forms;
 using Common.Graphics;
 using Common.Platform.Windows;
+using KillTheBrainrot.LevelEditor.Services;
 
 namespace KillTheBrainrot.LevelEditor;
 
@@ -28,6 +29,8 @@ public sealed class LevelEditorGame : Game
     private string _startupVersionText = string.Empty;
     private AnimatedGifTexture? _startupGif;
     private Texture2D? _startupIcon;
+
+    private readonly EditorLocalizationService _localization = new();
 
     public LevelEditorGame()
     {
@@ -50,7 +53,14 @@ public sealed class LevelEditorGame : Game
     protected override void Initialize()
     {
         base.Initialize();
-        Window.Title = "Teddy bear secret agent in suit - Game editor";
+
+        var contentRoot = TryFindContentRootForTranslations();
+        if (contentRoot != null)
+        {
+            _localization.LoadFromContentRoot(contentRoot);
+        }
+
+        Window.Title = _localization.T("editor.window.title", "Teddy bear secret agent in suit - Game editor");
         TryPositionWindowOnCursorMonitor();
         WindowsNativeWindowIcon.TryApplyFromExe(Window);
         _app.Initialize(Window);
@@ -91,7 +101,7 @@ public sealed class LevelEditorGame : Game
 
         _startupElapsed = 0;
         _startupDone = false;
-        _startupVersionText = "Level Editor v" + EditorVersion.GetDisplayVersion();
+        _startupVersionText = _localization.F("editor.version", EditorVersion.GetDisplayVersion());
         TryInitStartupFont();
         TryInitStartupGif();
         TryInitStartupIcon();
@@ -169,8 +179,8 @@ public sealed class LevelEditorGame : Game
         {
             var viewport = GraphicsDevice.Viewport;
 
-            var title = "Teddy bear secret agent in suit";
-            var subtitle = "Game editor";
+            var title = _localization.T("game.title", "Teddy bear secret agent in suit");
+            var subtitle = _localization.T("editor.subtitle", "Game editor");
 
             var titleSize = _startupFont.MeasureString(title);
             var subtitleFont = _startupSubtitleFont ?? _startupFont;
@@ -273,6 +283,38 @@ public sealed class LevelEditorGame : Game
                 {
                     return c2;
                 }
+
+                dir = dir.Parent;
+            }
+        }
+        catch
+        {
+            // Ignore.
+        }
+
+        return null;
+    }
+
+    private static string? TryFindContentRootForTranslations()
+    {
+        static bool LooksLikeContentRoot(string root)
+        {
+            var translations = Path.Combine(root, "Translations");
+            return Directory.Exists(translations) && File.Exists(Path.Combine(translations, "en_EN.json"));
+        }
+
+        try
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            for (var i = 0; i < 10 && dir is not null; i++)
+            {
+                var c1 = Path.Combine(dir.FullName, "Content");
+                if (LooksLikeContentRoot(c1))
+                    return c1;
+
+                var c2 = Path.Combine(dir.FullName, "Game", "Content");
+                if (LooksLikeContentRoot(c2))
+                    return c2;
 
                 dir = dir.Parent;
             }

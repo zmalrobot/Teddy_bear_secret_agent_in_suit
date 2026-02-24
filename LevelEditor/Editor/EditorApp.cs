@@ -29,6 +29,13 @@ public sealed class EditorApp : IDisposable
     private DynamicSpriteFont? _font;
     private EditorSoundPlayer? _soundPlayer;
 
+    private readonly EditorLocalizationService _loc = new();
+    private int _locRevision = -1;
+    private string[] _interactionOptionLabels = Array.Empty<string>();
+    private string[] _helpTabLabels = Array.Empty<string>();
+    private string[] _enemyTypeLabelsUi = Array.Empty<string>();
+    private readonly List<string> _playerAnimLabelsUi = new();
+
     private object? _focusedControl;
 
     private bool _chooseContentRootRequested;
@@ -58,22 +65,20 @@ public sealed class EditorApp : IDisposable
     private const int PlayerWidth = 32;
     private const int PlayerHeight = 64;
 
-    private static readonly (string Id, string Label)[] InteractionOptions =
+    private static readonly (string Id, string LabelKey, string Fallback)[] InteractionOptions =
     [
-        ("None", "None"),
-        ("LevelEnd", "Level ending"),
-        ("Checkpoint", "Checkpoint"),
-        ("InvisibleWall", "Invisible wall"),
-        ("EnemyWall", "Enemy wall"),
-        ("Heal", "Heal"),
-        ("FullHeal", "FullHeal"),
-        ("RemoveLifePoint", "Remove Life point"),
-        ("RemoveLives", "Remove Lives"),
-        ("InstaDeath", "Insta death"),
-        ("WeaponPickup", "Weapon pickup"),
+        ("None", "editor.interaction.none", "None"),
+        ("LevelEnd", "editor.interaction.levelEnd", "Level ending"),
+        ("Checkpoint", "editor.interaction.checkpoint", "Checkpoint"),
+        ("InvisibleWall", "editor.interaction.invisibleWall", "Invisible wall"),
+        ("EnemyWall", "editor.interaction.enemyWall", "Enemy wall"),
+        ("Heal", "editor.interaction.heal", "Heal"),
+        ("FullHeal", "editor.interaction.fullHeal", "FullHeal"),
+        ("RemoveLifePoint", "editor.interaction.removeLifePoint", "Remove Life point"),
+        ("RemoveLives", "editor.interaction.removeLives", "Remove Lives"),
+        ("InstaDeath", "editor.interaction.instaDeath", "Insta death"),
+        ("WeaponPickup", "editor.interaction.weaponPickup", "Weapon pickup"),
     ];
-
-    private static readonly string[] InteractionOptionLabels = InteractionOptions.Select(o => o.Label).ToArray();
 
     private Rectangle _playerEditorLastWindow;
     private Rectangle _playerEditorLastTuningRect;
@@ -81,6 +86,7 @@ public sealed class EditorApp : IDisposable
     private readonly Dictionary<string, Texture2D> _playerPreviewStripTextureCache = new(StringComparer.OrdinalIgnoreCase);
 
     private string? _playerEditorSaveInlineMessage;
+    private bool _playerEditorSaveInlineSuccess;
     private DateTime _playerEditorSaveInlineUntilUtc;
 
     private LevelModel? _level;
@@ -95,7 +101,13 @@ public sealed class EditorApp : IDisposable
     private int _enemyScroll;
     private int? _activeEnemyId;
 
-    private static readonly string[] EnemyTypeLabels = ["Patrol", "Charger", "Turret"];
+    private static readonly string[] EnemyTypeValues = ["Patrol", "Charger", "Turret"];
+    private static readonly (string Key, string Fallback)[] EnemyTypeLabelKeys =
+    [
+        ("editor.enemyType.patrol", "Patrol"),
+        ("editor.enemyType.charger", "Charger"),
+        ("editor.enemyType.turret", "Turret"),
+    ];
     private bool _enemyTypeDropdownOpen;
     private int _enemyTypeDropdownScroll;
     private string _enemyNameBuf = "";
@@ -188,6 +200,7 @@ public sealed class EditorApp : IDisposable
 
     private static readonly string[] HelpTabLabels =
     [
+        // Replaced at runtime by localized labels (kept for size/ordering reference).
         "Overview",
         "Level",
         "Palette",
@@ -200,7 +213,15 @@ public sealed class EditorApp : IDisposable
 
     private int _playerEditorTuningScrollY;
 
-    private readonly List<string> _playerAnimItems = new() { "Idle", "Walk", "Run", "Jump", "Attack", "Dead" };
+    private static readonly (string Key, string Fallback)[] PlayerAnimLabelKeys =
+    [
+        ("editor.playerAnim.idle", "Idle"),
+        ("editor.playerAnim.walk", "Walk"),
+        ("editor.playerAnim.run", "Run"),
+        ("editor.playerAnim.jump", "Jump"),
+        ("editor.playerAnim.attack", "Attack"),
+        ("editor.playerAnim.dead", "Dead"),
+    ];
     private int _playerAnimIndex;
     private bool _playerAnimDropdownOpen;
     private int _playerAnimDropdownScroll;
@@ -236,6 +257,40 @@ public sealed class EditorApp : IDisposable
         _settings = _settingsStore.Load();
         _paths = new EditorPaths(_settings.ContentRoot);
         _contentRootBuffer = _settings.ContentRoot ?? _paths.ContentRoot;
+
+        _loc.LoadFromContentRoot(_paths.ContentRoot);
+    }
+
+    private void EnsureLocalizedCaches()
+    {
+        if (_locRevision == _loc.Revision)
+            return;
+
+        _locRevision = _loc.Revision;
+
+        _interactionOptionLabels = InteractionOptions
+            .Select(o => _loc.T(o.LabelKey, o.Fallback))
+            .ToArray();
+
+        _helpTabLabels = new[]
+        {
+            _loc.T("editor.help.tab.overview", "Overview"),
+            _loc.T("editor.help.tab.level", "Level"),
+            _loc.T("editor.help.tab.palette", "Palette"),
+            _loc.T("editor.help.tab.canvas", "Canvas"),
+            _loc.T("editor.help.tab.inspector", "Inspector"),
+            _loc.T("editor.help.tab.player", "Player"),
+            _loc.T("editor.help.tab.playerEditor", "Player Editor"),
+            _loc.T("editor.help.tab.settings", "Settings"),
+        };
+
+        _enemyTypeLabelsUi = EnemyTypeLabelKeys
+            .Select(k => _loc.T(k.Key, k.Fallback))
+            .ToArray();
+
+        _playerAnimLabelsUi.Clear();
+        foreach (var (key, fallback) in PlayerAnimLabelKeys)
+            _playerAnimLabelsUi.Add(_loc.T(key, fallback));
     }
 
     private enum ColliderHandle
@@ -385,6 +440,8 @@ public sealed class EditorApp : IDisposable
     {
         if (_gd is null || _primitives is null || _textures is null || _font is null)
             return;
+
+        EnsureLocalizedCaches();
 
         var ui = new UiContext { Input = _input, Font = _font, Primitives = _primitives, FocusedControl = _focusedControl };
 
@@ -550,7 +607,7 @@ public sealed class EditorApp : IDisposable
         var x = window.X + pad;
         var y = window.Y + pad;
 
-        Widgets.Label(sb, ui, new Vector2(x, y), "Help");
+        Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.help.title", "Help"));
 
         var closeRect = new Rectangle(window.Right - pad - 34, window.Y + pad - 2, 34, 26);
         if (Widgets.Button(sb, ui, closeRect, "X", enabled: true))
@@ -564,7 +621,7 @@ public sealed class EditorApp : IDisposable
         // Tabs
         const int tabHeight = 28;
         const int tabGap = 6;
-        var tabCount = HelpTabLabels.Length;
+        var tabCount = _helpTabLabels.Length;
         var tabAreaW = window.Width - pad * 2;
         var tabW = tabCount <= 0 ? 100 : Math.Max(88, (tabAreaW - (tabCount - 1) * tabGap) / tabCount);
         tabW = Math.Min(tabW, 160);
@@ -575,7 +632,7 @@ public sealed class EditorApp : IDisposable
         {
             var r = new Rectangle(tabX, (int)y, tabW, tabHeight);
             var active = i == _helpTabIndex;
-            if (DrawHelpTabButton(sb, ui, r, HelpTabLabels[i], active))
+            if (DrawHelpTabButton(sb, ui, r, _helpTabLabels[i], active))
                 clickedTab = i;
 
             tabX += tabW + tabGap;
@@ -590,7 +647,7 @@ public sealed class EditorApp : IDisposable
 
         // Content
         var contentRect = new Rectangle(window.X + pad, (int)y, window.Width - pad * 2, window.Bottom - (int)y - pad);
-        var tab = (HelpTab)Math.Clamp(_helpTabIndex, 0, HelpTabLabels.Length - 1);
+        var tab = (HelpTab)Math.Clamp(_helpTabIndex, 0, _helpTabLabels.Length - 1);
         var text = GetHelpText(tab);
         var scrollIndex = Math.Clamp(_helpTabIndex, 0, _helpScrollY.Length - 1);
         Widgets.ScrollTextArea(sb, ui, contentRect, text, ref _helpScrollY[scrollIndex]);
@@ -615,247 +672,22 @@ public sealed class EditorApp : IDisposable
 
     private string GetHelpText(HelpTab tab)
     {
-        var sb = new System.Text.StringBuilder(capacity: 4000);
+        var interactionOptions = string.Join(
+            Environment.NewLine,
+            InteractionOptions.Select(o => $"- {_loc.T(o.LabelKey, o.Fallback)} ({o.Id})"));
 
-        void H(string title)
+        return tab switch
         {
-            sb.AppendLine(title);
-            sb.AppendLine(new string('-', Math.Min(36, Math.Max(3, title.Length))));
-        }
-
-        switch (tab)
-        {
-            case HelpTab.Overview:
-                H("What this editor does");
-                sb.AppendLine("This tool edits game levels by letting you place Tiles, Objects, Enemies, and the Player on a fixed world grid.");
-                sb.AppendLine("You can select entities, move them, resize their collider rectangles, and configure interactions (like checkpoints or weapon pickups).");
-                sb.AppendLine();
-                H("Typical workflow");
-                sb.AppendLine("1) Set Content Root (Settings tab / right panel).  The editor reads and writes assets under this folder.");
-                sb.AppendLine("2) Pick a Level from the top bar dropdown, then click Edit Level.");
-                sb.AppendLine("3) Choose a brush in the left panel (Tile/Object) or an Enemy ID, then click in the canvas to place.");
-                sb.AppendLine("4) Click an entity/enemy/player to inspect/edit details in the right panel.");
-                sb.AppendLine("5) Click Save (or Ctrl+S) to write changes.");
-                sb.AppendLine();
-                H("Quick shortcuts");
-                sb.AppendLine("- Ctrl+S: Save current level");
-                sb.AppendLine("- Ctrl+N: New level");
-                sb.AppendLine("- F1: Toggle colliders");
-                sb.AppendLine("- F2: Toggle grid");
-                sb.AppendLine("- Delete: Delete selected tile/object/enemy");
-                sb.AppendLine("- Middle mouse drag: Pan camera");
-                break;
-
-            case HelpTab.Level:
-                H("Top bar: level management");
-                sb.AppendLine("Level dropdown: choose which level key to work with.");
-                sb.AppendLine("Edit Level: loads the selected level into the canvas for editing.");
-                sb.AppendLine("Save (Ctrl+S): writes the current level data.");
-                sb.AppendLine("New Level (Ctrl+N): creates a new level entry.");
-                sb.AppendLine();
-                H("Top-right: asset upload buttons");
-                sb.AppendLine("Upload Background: copies a PNG into the selected level’s Background folder and sets the level to use the standard background path.");
-                sb.AppendLine("Upload Tile: copies a PNG into the selected level’s Tiles folder so it appears in the Tiles list.");
-                sb.AppendLine("Upload Object: copies a PNG into the selected level’s Objects folder so it appears in the Objects list.");
-                sb.AppendLine();
-                sb.AppendLine("Tip: Uploading affects the currently selected level key (even if you haven’t clicked Edit Level yet).");
-                break;
-
-            case HelpTab.Palette:
-                H("Left panel: brushes and creation");
-                sb.AppendLine("Player section:");
-                sb.AppendLine("- Place Player / Move Player: arms a one-time placement mode; click in the canvas to place/move the player.");
-                sb.AppendLine("- Edit Player: opens the global Player Editor (player.json) window.");
-                sb.AppendLine();
-                sb.AppendLine("Tiles list:");
-                sb.AppendLine("- Select a tile texture to make it the active brush, then click the canvas to place tiles.");
-                sb.AppendLine();
-                sb.AppendLine("Objects list:");
-                sb.AppendLine("- Select an object texture to place objects.");
-                sb.AppendLine("- Object/Blank: places a transparent object (no texture) that still has a collider.");
-                sb.AppendLine();
-                sb.AppendLine("Enemies list:");
-                sb.AppendLine("- Select an Enemy/<id> entry to make that enemy ID the active brush, then click the canvas to place enemies.");
-                break;
-
-            case HelpTab.Canvas:
-                H("Canvas navigation");
-                sb.AppendLine("- Middle mouse drag pans the camera.");
-                sb.AppendLine("- The scrollbars (right/bottom) can be dragged or clicked to jump the camera.");
-                sb.AppendLine();
-                H("Selection / placement");
-                sb.AppendLine("- Left click on Player/Enemy/Entity selects it.");
-                sb.AppendLine("- Left click empty space places the active brush (Tile/Object/Enemy). If no brush is active, it clears the selection.");
-                sb.AppendLine("- Right click selects without placing (useful when a brush is active). Right click empty clears the selection.");
-                sb.AppendLine();
-                H("Moving things");
-                sb.AppendLine("- Drag with left mouse to move the selected tile/object/enemy/player.");
-                sb.AppendLine("- Movement is snapped to the grid.");
-                sb.AppendLine();
-                H("Colliders");
-                sb.AppendLine("- When Colliders are enabled (F1), selected entities/enemies show resize handles on the collider corners.");
-                sb.AppendLine("- Drag a handle to resize the collider rectangle.");
-                break;
-
-            case HelpTab.Inspector:
-                H("Right panel: Inspector");
-                sb.AppendLine("The Inspector changes based on what you have selected in the canvas.");
-                sb.AppendLine();
-                sb.AppendLine("When Player is selected:");
-                sb.AppendLine("- Pos X / Pos Y: player position.");
-                sb.AppendLine("- Collider fields are shown but read-only here.");
-                sb.AppendLine();
-                sb.AppendLine("When a Tile/Object is selected:");
-                sb.AppendLine("- Pos X / Pos Y: entity position.");
-                sb.AppendLine("- Col X / Col Y / Col W / Col H: collider rectangle position and size.");
-                sb.AppendLine("- Interaction: behavior to apply when the player overlaps/collides in-game.");
-                sb.AppendLine("  Interaction options:");
-                foreach (var (id, label) in InteractionOptions)
-                {
-                    sb.AppendLine($"  - {label} ({id})");
-                }
-                sb.AppendLine("  Notes:");
-                sb.AppendLine("  - InvisibleWall becomes solid (not a trigger). Most other interactions behave like triggers.");
-                sb.AppendLine("  - WeaponPickup shows an extra Weapon dropdown to choose which player gun to unlock.");
-                sb.AppendLine();
-                sb.AppendLine("When an Enemy is selected:");
-                sb.AppendLine("- Pos/Col fields work like tiles/objects.");
-                sb.AppendLine("- Name: display/name field for the enemy instance.");
-                sb.AppendLine("- Type: AI type (Patrol / Charger / Turret).");
-                sb.AppendLine("- Boss: marks the enemy as a boss.");
-                sb.AppendLine("- FireRate: shots per behavior timing (clamped).");
-                sb.AppendLine("- Health: hit points.");
-                sb.AppendLine("- Lives: extra lives (for multi-phase enemies).");
-                sb.AppendLine("- Sounds: buttons preview enemy SFX (Jump/Shoot/Hit/Dead) from the enemy’s SFX folder.");
-                sb.AppendLine();
-                H("Right panel: Preview + Settings");
-                sb.AppendLine("Preview: shows the currently selected Tile/Object brush texture.");
-                sb.AppendLine("Settings: toggles for Colliders (F1) and Grid (F2), plus Content Root selection.");
-                break;
-
-            case HelpTab.Player:
-                H("Player in the level");
-                sb.AppendLine("Placing:");
-                sb.AppendLine("- Use the left panel button Place Player / Move Player, then click in the canvas.");
-                sb.AppendLine("- The player cannot be placed inside any tile collider; the editor will show a toast if placement is invalid.");
-                sb.AppendLine();
-                sb.AppendLine("Selecting / moving:");
-                sb.AppendLine("- Left click the player to select; drag to move.");
-                sb.AppendLine("- Position snaps to the grid and is clamped to the level bounds.");
-                sb.AppendLine();
-                sb.AppendLine("Player config:");
-                sb.AppendLine("- The global player configuration (life, lives, guns, tuning) is edited via the Player Editor tab/window.");
-                break;
-
-            case HelpTab.PlayerEditor:
-                H("Player Editor window");
-                sb.AppendLine("Open it from the left panel: Edit Player.");
-                sb.AppendLine("This edits the global player config file (player.json) under your Content Root.");
-                sb.AppendLine();
-                H("Preview section");
-                sb.AppendLine("- Animation dropdown: preview Idle/Walk/Run/Jump/Attack/Dead strips.");
-                sb.AppendLine("- Gun overlay: shows where the gun will render. Drag the gun rectangle to change GunAnchorX/GunAnchorY.");
-                sb.AppendLine();
-                H("Progress section");
-                sb.AppendLine("- LifePoints: starting life points.");
-                sb.AppendLine("- Lives: starting lives.");
-                sb.AppendLine();
-                H("Guns section");
-                sb.AppendLine("- Gun dropdown: selects which gun entry you are editing.");
-                sb.AppendLine("- Name: display name.");
-                sb.AppendLine("- FireRate: seconds between shots (0.2 = 5 shots/sec).");
-                sb.AppendLine("- Enabled: whether the gun is available.");
-                sb.AppendLine("- Sprite: path relative to Content Root.");
-                sb.AppendLine("- Pick: copies a PNG into ContentRoot/Player/Gun/ and sets Sprite to Player/Gun/<file>." );
-                sb.AppendLine();
-                H("Sounds section");
-                sb.AppendLine("- Preview buttons try to play Player SFX (Jump/Shoot/Hit/Dead) from ContentRoot/SounEffects/Player/." );
-                sb.AppendLine();
-                H("Tuning section (PlayerTuningConfig)");
-                sb.AppendLine("These values control movement, combat feel, animation timing, and sprite sheet layout.");
-                sb.AppendLine("All fields here are numeric and saved back into player.json.");
-                sb.AppendLine();
-                sb.AppendLine("Movement:");
-                sb.AppendLine("- WalkMaxSpeed: max walking speed.");
-                sb.AppendLine("- RunMaxSpeed: max running speed.");
-                sb.AppendLine("- Acceleration: acceleration toward target speed.");
-                sb.AppendLine("- Friction: deceleration when no input.");
-                sb.AppendLine("- JumpStrength: initial jump impulse.");
-                sb.AppendLine("- Gravity: downward acceleration.");
-                sb.AppendLine();
-                sb.AppendLine("Combat:");
-                sb.AppendLine("- DefaultFireIntervalSeconds: base time between shots.");
-                sb.AppendLine("- FireBufferWindowSeconds: input buffering window for firing.");
-                sb.AppendLine("- FireIntervalClampMinSeconds: minimum allowed fire interval.");
-                sb.AppendLine("- FireIntervalClampMaxSeconds: maximum allowed fire interval.");
-                sb.AppendLine("- FireIntervalInvalidThresholdSeconds: values below this are considered invalid.");
-                sb.AppendLine();
-                sb.AppendLine("Powerups:");
-                sb.AppendLine("- RapidFireDurationSeconds: rapid-fire powerup duration.");
-                sb.AppendLine("- RapidFireIntervalMultiplier: multiplier applied to fire interval during rapid fire.");
-                sb.AppendLine("- HealthPowerUpHealAmount: heal amount for health pickups.");
-                sb.AppendLine("- ScoreBoostAmount: score granted by score boost pickups.");
-                sb.AppendLine();
-                sb.AppendLine("Health + feedback:");
-                sb.AppendLine("- MaxHealth: maximum health value.");
-                sb.AppendLine("- DamageFlashSeconds: flash duration on damage.");
-                sb.AppendLine("- KnockbackImpulse: force applied when hit.");
-                sb.AppendLine("- KnockbackDurationSeconds: knockback control time.");
-                sb.AppendLine("- KnockbackEaseToControlSpeed: easing speed back to normal control.");
-                sb.AppendLine();
-                sb.AppendLine("Misc / presentation:");
-                sb.AppendLine("- DefaultGroundLevel: baseline Y used by gameplay.");
-                sb.AppendLine("- RenderScale: render scale for player sprite preview and in-game.");
-                sb.AppendLine("- IdleSpeedThreshold: below this speed, player is considered idle.");
-                sb.AppendLine();
-                sb.AppendLine("Input thresholds:");
-                sb.AppendLine("- MovementInputDeadzone: ignore tiny input values.");
-                sb.AppendLine();
-                sb.AppendLine("World bounds / clamp:");
-                sb.AppendLine("- WorldBoundsClampEpsilon: epsilon used by clamp logic.");
-                sb.AppendLine();
-                sb.AppendLine("Equipment (player-frame pixel coordinates):");
-                sb.AppendLine("- GunAnchorX / GunAnchorY: where the gun attaches on the player.");
-                sb.AppendLine("- GunNominalWidth / GunNominalHeight: gun rectangle size for overlay.");
-                sb.AppendLine("- GunMuzzleYOffsetFactor: muzzle offset factor.");
-                sb.AppendLine();
-                sb.AppendLine("Animation tuning:");
-                sb.AppendLine("- IdleFrameCount / LocomotionFrameCount / JumpFrameCount / ShootFrameCount / DeathFrameCount: frames per animation.");
-                sb.AppendLine("- IdleFps / WalkFps / RunFps / JumpFps / ShootFps / DeathFps: playback speed per animation.");
-                sb.AppendLine();
-                sb.AppendLine("Sprite sheet layout:");
-                sb.AppendLine("- SheetColumns / SheetRows: expected sheet grid.");
-                sb.AppendLine("- SheetMinRows: minimum rows allowed.");
-                sb.AppendLine("- SheetHasJumpRowMinRows: if rows >= this, sheet is treated as having a dedicated Jump row.");
-                sb.AppendLine();
-                sb.AppendLine("Row mapping (indices in the sheet):");
-                sb.AppendLine("- SheetIdleRow / SheetLocomotionRow");
-                sb.AppendLine("- SheetJumpRowWhenPresent / SheetShootRowWhenJumpPresent / SheetDeathRowWhenJumpPresent");
-                sb.AppendLine("- SheetJumpRowWhenAbsent / SheetShootRowWhenJumpAbsent / SheetDeathRowWhenJumpAbsent");
-                sb.AppendLine();
-                sb.AppendLine("State timings:");
-                sb.AppendLine("- DeathTimerSecondsWithSheetClips");
-                sb.AppendLine("- DeathTimerSecondsWithoutSheetClips");
-                break;
-
-            case HelpTab.Settings:
-                H("Settings section (right panel)");
-                sb.AppendLine("- Colliders (F1): shows collider rectangles and resize handles in the canvas.");
-                sb.AppendLine("- Grid (F2): shows the placement grid overlay in the canvas.");
-                sb.AppendLine();
-                H("Content Root");
-                sb.AppendLine("Content Root is the folder containing game Content (Levels, Backgrounds, Fonts, etc.).");
-                sb.AppendLine("- Click the Content Root box to open the folder picker.");
-                sb.AppendLine("- Or click Choose to open the folder picker.");
-                sb.AppendLine("If Content Root is wrong, assets won’t show up and saving/loading may fail.");
-                break;
-
-            default:
-                sb.AppendLine("No help content.");
-                break;
-        }
-
-        return sb.ToString();
+            HelpTab.Overview => _loc.T("editor.help.overview", "(Missing help text: Overview)"),
+            HelpTab.Level => _loc.T("editor.help.level", "(Missing help text: Level)"),
+            HelpTab.Palette => _loc.T("editor.help.palette", "(Missing help text: Palette)"),
+            HelpTab.Canvas => _loc.T("editor.help.canvas", "(Missing help text: Canvas)"),
+            HelpTab.Inspector => _loc.F("editor.help.inspector", "Interactions:\n{0}", interactionOptions),
+            HelpTab.Player => _loc.T("editor.help.player", "(Missing help text: Player)"),
+            HelpTab.PlayerEditor => _loc.T("editor.help.playerEditor", "(Missing help text: Player Editor)"),
+            HelpTab.Settings => _loc.T("editor.help.settings", "(Missing help text: Settings)"),
+            _ => _loc.T("editor.help.none", "No help content."),
+        };
     }
 
     private void DrawTopBar(SpriteBatch sb, UiContext ui, Rectangle rect)
@@ -868,7 +700,7 @@ public sealed class EditorApp : IDisposable
 
         DrawTopRightUploadButtons(sb, ui, rect, y);
 
-        Widgets.Label(sb, ui, new Vector2(x, y + 6), "Level:");
+        Widgets.Label(sb, ui, new Vector2(x, y + 6), _loc.T("editor.top.levelLabel", "Level:"));
         x += 60;
 
         var ddRect = new Rectangle(x, y, 220, 32);
@@ -876,26 +708,35 @@ public sealed class EditorApp : IDisposable
         x += 230;
 
         var editRect = new Rectangle(x, y, 110, 32);
-        if (Widgets.Button(sb, ui, editRect, "Edit Level", enabled: _levelKeys.Count > 0))
+        if (Widgets.Button(sb, ui, editRect, _loc.T("editor.top.editLevel", "Edit Level"), enabled: _levelKeys.Count > 0))
             LoadSelectedLevel();
         x += 120;
 
         var saveRect = new Rectangle(x, y, 90, 32);
-        if (Widgets.Button(sb, ui, saveRect, "Save", enabled: _level is not null))
+        if (Widgets.Button(sb, ui, saveRect, _loc.T("editor.top.save", "Save"), enabled: _level is not null))
             Save();
         x += 100;
 
         var newRect = new Rectangle(x, y, 120, 32);
-        if (Widgets.Button(sb, ui, newRect, "New Level"))
+        if (Widgets.Button(sb, ui, newRect, _loc.T("editor.top.newLevel", "New Level")))
             CreateNewLevel();
 
         if (_level is null)
         {
-            Widgets.Label(sb, ui, new Vector2(newRect.Right + 20, y + 6), "No level loaded", new Color(200, 180, 180));
+            Widgets.Label(
+                sb,
+                ui,
+                new Vector2(newRect.Right + 20, y + 6),
+                _loc.T("editor.top.noLevelLoaded", "No level loaded"),
+                new Color(200, 180, 180));
         }
         else
         {
-            Widgets.Label(sb, ui, new Vector2(newRect.Right + 20, y + 6), $"Editing: {_loadedLevelKey}");
+            Widgets.Label(
+                sb,
+                ui,
+                new Vector2(newRect.Right + 20, y + 6),
+                _loc.F("editor.top.editing", "Editing: {0}", _loadedLevelKey));
         }
     }
 
@@ -915,17 +756,17 @@ public sealed class EditorApp : IDisposable
         var objRect = new Rectangle(tileRect.Right + gap, y, w, TopBarButtonHeight);
         var helpRect = new Rectangle(objRect.Right + gap, y, helpW, TopBarButtonHeight);
 
-        if (Widgets.Button(sb, ui, bgRect, "Upload Background", enabled: enabled))
+        if (Widgets.Button(sb, ui, bgRect, _loc.T("editor.top.uploadBackground", "Upload Background"), enabled: enabled))
         {
             UploadAssetForSelectedLevel(AssetKind.Background);
         }
 
-        if (Widgets.Button(sb, ui, tileRect, "Upload Tile", enabled: enabled))
+        if (Widgets.Button(sb, ui, tileRect, _loc.T("editor.top.uploadTile", "Upload Tile"), enabled: enabled))
         {
             UploadAssetForSelectedLevel(AssetKind.Tile);
         }
 
-        if (Widgets.Button(sb, ui, objRect, "Upload Object", enabled: enabled))
+        if (Widgets.Button(sb, ui, objRect, _loc.T("editor.top.uploadObject", "Upload Object"), enabled: enabled))
         {
             UploadAssetForSelectedLevel(AssetKind.Object);
         }
@@ -940,7 +781,7 @@ public sealed class EditorApp : IDisposable
     {
         if (_levelKeys.Count == 0)
         {
-            ShowToast("No level selected", new Color(255, 220, 180));
+            ShowToast(_loc.T("editor.toast.noLevelSelected", "No level selected"), new Color(255, 220, 180));
             return;
         }
 
@@ -957,28 +798,30 @@ public sealed class EditorApp : IDisposable
 
         if (string.IsNullOrWhiteSpace(subdir))
         {
-            ShowToast("Unknown asset kind", new Color(255, 200, 200));
+            ShowToast(_loc.T("editor.toast.unknownAssetKind", "Unknown asset kind"), new Color(255, 200, 200));
             return;
         }
 
         var destDir = Path.Combine(levelRoot, subdir);
         Directory.CreateDirectory(destDir);
 
-        if (!FilePicker.TryPickPng(destDir, out var sourcePath) || string.IsNullOrWhiteSpace(sourcePath))
+        var pickTitle = _loc.T("editor.dialog.pickPng.title", "Choose a PNG file");
+        var pickFilter = _loc.T("editor.dialog.pickPng.filter", "PNG files (*.png)|*.png");
+        if (!FilePicker.TryPickPng(destDir, pickTitle, pickFilter, out var sourcePath) || string.IsNullOrWhiteSpace(sourcePath))
         {
             return;
         }
 
         if (!File.Exists(sourcePath))
         {
-            ShowToast("File does not exist", new Color(255, 200, 200));
+            ShowToast(_loc.T("editor.toast.fileMissing", "File does not exist"), new Color(255, 200, 200));
             return;
         }
 
         var ext = Path.GetExtension(sourcePath);
         if (!string.Equals(ext, ".png", StringComparison.OrdinalIgnoreCase))
         {
-            ShowToast("Only PNG files are supported", new Color(255, 220, 180));
+            ShowToast(_loc.T("editor.toast.onlyPngSupported", "Only PNG files are supported"), new Color(255, 220, 180));
             return;
         }
 
@@ -990,7 +833,7 @@ public sealed class EditorApp : IDisposable
         }
         catch (Exception ex)
         {
-            ShowToast($"Upload failed: {ex.Message}", new Color(255, 200, 200));
+            ShowToast(_loc.F("editor.toast.uploadFailed", "Upload failed: {0}", ex.Message), new Color(255, 200, 200));
             return;
         }
 
@@ -1008,8 +851,16 @@ public sealed class EditorApp : IDisposable
             _backgroundAssets = assets.Backgrounds;
         }
 
-        var kindLabel = kind.ToString();
-        ShowToast($"Uploaded {kindLabel}: {Path.GetFileName(destPath)}", new Color(210, 255, 210));
+        var kindLabel = kind switch
+        {
+            AssetKind.Tile => _loc.T("editor.assetKind.tile", "Tile"),
+            AssetKind.Object => _loc.T("editor.assetKind.object", "Object"),
+            AssetKind.Background => _loc.T("editor.assetKind.background", "Background"),
+            _ => kind.ToString(),
+        };
+        ShowToast(
+            _loc.F("editor.toast.uploaded", "Uploaded {0}: {1}", kindLabel, Path.GetFileName(destPath)),
+            new Color(210, 255, 210));
     }
 
     private static string GetUniqueCopyPath(string directory, string desiredFileName)
@@ -1082,12 +933,14 @@ public sealed class EditorApp : IDisposable
         var pad = 10;
         var y = rect.Y + pad;
 
-        Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), "Player");
+        Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), _loc.T("editor.left.player", "Player"));
         y += 24;
 
         var playerBtn = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, 28);
         var hasPlayer = _level?.Player is not null;
-        var playerLabel = hasPlayer ? "Move Player" : "Place Player";
+        var playerLabel = hasPlayer
+            ? _loc.T("editor.left.movePlayer", "Move Player")
+            : _loc.T("editor.left.placePlayer", "Place Player");
         if (Widgets.Button(sb, ui, playerBtn, playerLabel, enabled: _level is not null))
         {
             _placingPlayer = true;
@@ -1099,14 +952,14 @@ public sealed class EditorApp : IDisposable
 
         // New global player editor button (always clickable).
         var editPlayerBtn = new Rectangle(rect.X + pad, y + 32, rect.Width - pad * 2, 28);
-        if (Widgets.Button(sb, ui, editPlayerBtn, "Edit Player", enabled: true))
+        if (Widgets.Button(sb, ui, editPlayerBtn, _loc.T("editor.left.editPlayer", "Edit Player"), enabled: true))
         {
             OpenPlayerEditor();
         }
 
         y += 38 + 32;
 
-        Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), "Tiles");
+        Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), _loc.T("editor.left.tiles", "Tiles"));
         y += 24;
 
         // Allocate list heights based on remaining space (player section already consumed some of the panel).
@@ -1129,11 +982,14 @@ public sealed class EditorApp : IDisposable
         }
 
         y = tilesRect.Bottom + pad;
-        Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), "Objects");
+        Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), _loc.T("editor.left.objects", "Objects"));
         y += 24;
 
         var objectsRect = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, listHeight);
-        var objNames = new List<string>(capacity: _objectAssets.Count + 1) { "Object/Blank" };
+        var objNames = new List<string>(capacity: _objectAssets.Count + 1)
+        {
+            _loc.T("editor.left.objectBlank", "Object/Blank"),
+        };
         objNames.AddRange(_objectAssets.Select(a => a.RelativeTexturePath));
         newIndex = Widgets.ListBox(sb, ui, objectsRect, objNames, _objectAssetIndex, scroll: ref _objectScroll, itemHeight: 22);
         if (newIndex != _objectAssetIndex)
@@ -1159,11 +1015,12 @@ public sealed class EditorApp : IDisposable
         }
 
         y = objectsRect.Bottom + pad;
-        Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), "Enemies");
+        Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), _loc.T("editor.left.enemies", "Enemies"));
         y += 24;
 
         var enemiesRect = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, rect.Bottom - y - pad);
-        var enemyNames = _enemyIds.Select(id => $"Enemy/{id}").ToList();
+        var enemyPrefix = _loc.T("editor.left.enemyPrefix", "Enemy");
+        var enemyNames = _enemyIds.Select(id => $"{enemyPrefix}/{id}").ToList();
         newIndex = Widgets.ListBox(sb, ui, enemiesRect, enemyNames, _enemyIndex, scroll: ref _enemyScroll, itemHeight: 22);
         if (newIndex != _enemyIndex)
         {
@@ -1187,7 +1044,7 @@ public sealed class EditorApp : IDisposable
         var y = (float)(rect.Y + pad);
 
         // Inspector
-        Widgets.Label(sb, ui, new Vector2(x, y), "Inspector");
+        Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.right.inspector", "Inspector"));
         y += 28;
 
         var inspectorEnabled = _selectedEntity is not null || _selectedEnemy is not null || _playerSelected;
@@ -1196,40 +1053,40 @@ public sealed class EditorApp : IDisposable
 
         if (_playerSelected && _level?.Player is not null)
         {
-            y = DrawNumberField(sb, ui, x, y, "Pos X", ref _posX, v => SetPlayerPositionFromInspector(x: v), enabled: true);
-            y = DrawNumberField(sb, ui, x, y, "Pos Y", ref _posY, v => SetPlayerPositionFromInspector(yBottomLeft: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.posX", "Pos X"), ref _posX, v => SetPlayerPositionFromInspector(x: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.posY", "Pos Y"), ref _posY, v => SetPlayerPositionFromInspector(yBottomLeft: v), enabled: true);
 
             y += 8;
             var empty = string.Empty;
-            y = DrawNumberField(sb, ui, x, y, "Col X", ref empty, _ => { }, enabled: false);
-            y = DrawNumberField(sb, ui, x, y, "Col Y", ref empty, _ => { }, enabled: false);
-            y = DrawNumberField(sb, ui, x, y, "Col W", ref empty, _ => { }, enabled: false);
-            y = DrawNumberField(sb, ui, x, y, "Col H", ref empty, _ => { }, enabled: false);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colX", "Col X"), ref empty, _ => { }, enabled: false);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colY", "Col Y"), ref empty, _ => { }, enabled: false);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colW", "Col W"), ref empty, _ => { }, enabled: false);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colH", "Col H"), ref empty, _ => { }, enabled: false);
 
             y += 8;
             var texLabel = _playerIdleResolvedPathCached is null
-                ? "Texture: (missing)"
-                : $"Texture: {MakeContentRelative(_playerIdleResolvedPathCached)}";
+                ? _loc.T("editor.field.textureMissing", "Texture: (missing)")
+                : _loc.F("editor.field.texturePath", "Texture: {0}", MakeContentRelative(_playerIdleResolvedPathCached));
             Widgets.Label(sb, ui, new Vector2(x, y), texLabel, new Color(180, 180, 180));
             y += 26;
         }
         else if (_selectedEntity is not null)
         {
-            y = DrawNumberField(sb, ui, x, y, "Pos X", ref _posX, v => SetSelectedPositionFromInspector(x: v), enabled: true);
-            y = DrawNumberField(sb, ui, x, y, "Pos Y", ref _posY, v => SetSelectedPositionFromInspector(yBottomLeft: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.posX", "Pos X"), ref _posX, v => SetSelectedPositionFromInspector(x: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.posY", "Pos Y"), ref _posY, v => SetSelectedPositionFromInspector(yBottomLeft: v), enabled: true);
 
             y += 8;
-            y = DrawNumberField(sb, ui, x, y, "Col X", ref _colX, v => SetSelectedColliderFromInspector(x: v), enabled: true);
-            y = DrawNumberField(sb, ui, x, y, "Col Y", ref _colY, v => SetSelectedColliderFromInspector(yBottomLeft: v), enabled: true);
-            y = DrawNumberField(sb, ui, x, y, "Col W", ref _colW, v => SetSelectedColliderFromInspector(w: v), enabled: true);
-            y = DrawNumberField(sb, ui, x, y, "Col H", ref _colH, v => SetSelectedColliderFromInspector(h: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colX", "Col X"), ref _colX, v => SetSelectedColliderFromInspector(x: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colY", "Col Y"), ref _colY, v => SetSelectedColliderFromInspector(yBottomLeft: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colW", "Col W"), ref _colW, v => SetSelectedColliderFromInspector(w: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colH", "Col H"), ref _colH, v => SetSelectedColliderFromInspector(h: v), enabled: true);
 
             y += 8;
-            Widgets.Label(sb, ui, new Vector2(x, y + 6), "Interaction");
+            Widgets.Label(sb, ui, new Vector2(x, y + 6), _loc.T("editor.field.interaction", "Interaction"));
             var interactionIndex = Array.FindIndex(InteractionOptions, o => string.Equals(o.Id, _selectedEntity!.Interaction, StringComparison.OrdinalIgnoreCase));
             if (interactionIndex < 0) interactionIndex = 0;
             var interactionRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
-            if (Widgets.Dropdown(sb, ui, interactionRect, InteractionOptionLabels, ref interactionIndex, ref _interactionDropdownOpen, ref _interactionDropdownScroll, maxVisible: 9))
+            if (Widgets.Dropdown(sb, ui, interactionRect, _interactionOptionLabels, ref interactionIndex, ref _interactionDropdownOpen, ref _interactionDropdownScroll, maxVisible: 9))
             {
                 ApplyInteractionToEntity(_selectedEntity!, InteractionOptions[interactionIndex].Id);
             }
@@ -1237,7 +1094,7 @@ public sealed class EditorApp : IDisposable
             y += 34;
             if (string.Equals(_selectedEntity!.Interaction, "WeaponPickup", StringComparison.OrdinalIgnoreCase))
             {
-                Widgets.Label(sb, ui, new Vector2(x, y + 6), "Weapon");
+                Widgets.Label(sb, ui, new Vector2(x, y + 6), _loc.T("editor.field.weapon", "Weapon"));
                 var weaponItems = GetWeaponUnlockDropdownItems();
                 var weaponIndex = 0;
                 if (!string.IsNullOrWhiteSpace(_selectedEntity.WeaponToUnlock))
@@ -1255,41 +1112,43 @@ public sealed class EditorApp : IDisposable
                 y += 34;
             }
 
-            var tex = string.IsNullOrWhiteSpace(_selectedEntity.TexturePath) ? "(blank)" : _selectedEntity.TexturePath;
-            Widgets.Label(sb, ui, new Vector2(x, y), $"Texture: {tex}", new Color(180, 180, 180));
+            var tex = string.IsNullOrWhiteSpace(_selectedEntity.TexturePath)
+                ? _loc.T("editor.value.blankParen", "(blank)")
+                : _selectedEntity.TexturePath;
+            Widgets.Label(sb, ui, new Vector2(x, y), _loc.F("editor.field.texture", "Texture: {0}", tex), new Color(180, 180, 180));
             y += 26;
         }
         else if (_selectedEnemy is not null)
         {
-            y = DrawNumberField(sb, ui, x, y, "Pos X", ref _posX, v => SetSelectedEnemyPositionFromInspector(x: v), enabled: true);
-            y = DrawNumberField(sb, ui, x, y, "Pos Y", ref _posY, v => SetSelectedEnemyPositionFromInspector(yBottomLeft: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.posX", "Pos X"), ref _posX, v => SetSelectedEnemyPositionFromInspector(x: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.posY", "Pos Y"), ref _posY, v => SetSelectedEnemyPositionFromInspector(yBottomLeft: v), enabled: true);
 
             y += 8;
-            y = DrawNumberField(sb, ui, x, y, "Col X", ref _colX, v => SetSelectedEnemyColliderFromInspector(x: v), enabled: true);
-            y = DrawNumberField(sb, ui, x, y, "Col Y", ref _colY, v => SetSelectedEnemyColliderFromInspector(yBottomLeft: v), enabled: true);
-            y = DrawNumberField(sb, ui, x, y, "Col W", ref _colW, v => SetSelectedEnemyColliderFromInspector(w: v), enabled: true);
-            y = DrawNumberField(sb, ui, x, y, "Col H", ref _colH, v => SetSelectedEnemyColliderFromInspector(h: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colX", "Col X"), ref _colX, v => SetSelectedEnemyColliderFromInspector(x: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colY", "Col Y"), ref _colY, v => SetSelectedEnemyColliderFromInspector(yBottomLeft: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colW", "Col W"), ref _colW, v => SetSelectedEnemyColliderFromInspector(w: v), enabled: true);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colH", "Col H"), ref _colH, v => SetSelectedEnemyColliderFromInspector(h: v), enabled: true);
 
             y += 8;
-            Widgets.Label(sb, ui, new Vector2(x, y + 6), "Name");
+            Widgets.Label(sb, ui, new Vector2(x, y + 6), _loc.T("editor.field.name", "Name"));
             var nameRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
             Widgets.TextBox(sb, ui, nameRect, ref _enemyNameBuf, out var committed, enabled: true);
             if (committed)
                 _selectedEnemy.Name = _enemyNameBuf;
 
             y += 34;
-            Widgets.Label(sb, ui, new Vector2(x, y + 6), "Type");
-            var typeIndex = Array.FindIndex(EnemyTypeLabels, s => string.Equals(s, _selectedEnemy.Type, StringComparison.OrdinalIgnoreCase));
+            Widgets.Label(sb, ui, new Vector2(x, y + 6), _loc.T("editor.field.type", "Type"));
+            var typeIndex = Array.FindIndex(EnemyTypeValues, s => string.Equals(s, _selectedEnemy.Type, StringComparison.OrdinalIgnoreCase));
             if (typeIndex < 0) typeIndex = 0;
             var typeRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
-            if (Widgets.Dropdown(sb, ui, typeRect, EnemyTypeLabels, ref typeIndex, ref _enemyTypeDropdownOpen, ref _enemyTypeDropdownScroll, maxVisible: 6))
+            if (Widgets.Dropdown(sb, ui, typeRect, _enemyTypeLabelsUi, ref typeIndex, ref _enemyTypeDropdownOpen, ref _enemyTypeDropdownScroll, maxVisible: 6))
             {
-                _selectedEnemy.Type = EnemyTypeLabels[typeIndex];
+                _selectedEnemy.Type = EnemyTypeValues[typeIndex];
             }
 
             y += 34;
             var bossRect = new Rectangle((int)x, (int)y, rect.Width - pad * 2, 22);
-            var newBoss = Widgets.Checkbox(sb, ui, bossRect, "Boss", _selectedEnemy.IsBoss, enabled: true);
+            var newBoss = Widgets.Checkbox(sb, ui, bossRect, _loc.T("editor.field.boss", "Boss"), _selectedEnemy.IsBoss, enabled: true);
             if (newBoss != _selectedEnemy.IsBoss)
             {
                 _selectedEnemy.IsBoss = newBoss;
@@ -1297,7 +1156,7 @@ public sealed class EditorApp : IDisposable
             y += 30;
 
             // Enemy tuning
-            Widgets.Label(sb, ui, new Vector2(x, y + 6), "FireRate");
+            Widgets.Label(sb, ui, new Vector2(x, y + 6), _loc.T("editor.field.fireRate", "FireRate"));
             var frRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
             Widgets.TextBox(sb, ui, frRect, ref _enemyFireRateBuf, out var frCommitted, enabled: true);
             if (frCommitted)
@@ -1311,7 +1170,7 @@ public sealed class EditorApp : IDisposable
             }
             y += 34;
 
-            Widgets.Label(sb, ui, new Vector2(x, y + 6), "Health");
+            Widgets.Label(sb, ui, new Vector2(x, y + 6), _loc.T("editor.field.health", "Health"));
             var hpRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
             Widgets.TextBox(sb, ui, hpRect, ref _enemyHealthBuf, out var hpCommitted, enabled: true);
             if (hpCommitted)
@@ -1325,7 +1184,7 @@ public sealed class EditorApp : IDisposable
             }
             y += 34;
 
-            Widgets.Label(sb, ui, new Vector2(x, y + 6), "Lives");
+            Widgets.Label(sb, ui, new Vector2(x, y + 6), _loc.T("editor.field.lives", "Lives"));
             var livesRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
             Widgets.TextBox(sb, ui, livesRect, ref _enemyLivesBuf, out var livesCommitted, enabled: true);
             if (livesCommitted)
@@ -1339,35 +1198,40 @@ public sealed class EditorApp : IDisposable
             }
             y += 34;
 
-            Widgets.Label(sb, ui, new Vector2(x, y), $"EnemyId: {_selectedEnemy.EnemyId}", new Color(180, 180, 180));
+            Widgets.Label(
+                sb,
+                ui,
+                new Vector2(x, y),
+                _loc.F("editor.field.enemyId", "EnemyId: {0}", _selectedEnemy.EnemyId),
+                new Color(180, 180, 180));
             y += 26;
 
             // Sounds
-            Widgets.Label(sb, ui, new Vector2(x, y), "Sounds", new Color(220, 220, 220));
+            Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.section.sounds", "Sounds"), new Color(220, 220, 220));
             y += 24;
 
             var enemySfxRoot = Path.Combine(_paths.ContentRoot, "SounEffects", "Enemies", _selectedEnemy.EnemyId.ToString(CultureInfo.InvariantCulture));
-            y = DrawSfxPreviewButton(sb, ui, rect, x, y, enemySfxRoot, "Jump.wav", "Preview Jump");
-            y = DrawSfxPreviewButton(sb, ui, rect, x, y, enemySfxRoot, "Shoot.wav", "Preview Shoot");
-            y = DrawSfxPreviewButton(sb, ui, rect, x, y, enemySfxRoot, "Hit.wav", "Preview Hit");
-            y = DrawSfxPreviewButton(sb, ui, rect, x, y, enemySfxRoot, "Dead.wav", "Preview Dead");
+            y = DrawSfxPreviewButton(sb, ui, rect, x, y, enemySfxRoot, "Jump.wav", _loc.T("editor.sfx.previewJump", "Preview Jump"));
+            y = DrawSfxPreviewButton(sb, ui, rect, x, y, enemySfxRoot, "Shoot.wav", _loc.T("editor.sfx.previewShoot", "Preview Shoot"));
+            y = DrawSfxPreviewButton(sb, ui, rect, x, y, enemySfxRoot, "Hit.wav", _loc.T("editor.sfx.previewHit", "Preview Hit"));
+            y = DrawSfxPreviewButton(sb, ui, rect, x, y, enemySfxRoot, "Dead.wav", _loc.T("editor.sfx.previewDead", "Preview Dead"));
         }
         else
         {
             var empty = string.Empty;
-            y = DrawNumberField(sb, ui, x, y, "Pos X", ref empty, _ => { }, enabled: false);
-            y = DrawNumberField(sb, ui, x, y, "Pos Y", ref empty, _ => { }, enabled: false);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.posX", "Pos X"), ref empty, _ => { }, enabled: false);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.posY", "Pos Y"), ref empty, _ => { }, enabled: false);
 
             y += 8;
-            y = DrawNumberField(sb, ui, x, y, "Col X", ref empty, _ => { }, enabled: false);
-            y = DrawNumberField(sb, ui, x, y, "Col Y", ref empty, _ => { }, enabled: false);
-            y = DrawNumberField(sb, ui, x, y, "Col W", ref empty, _ => { }, enabled: false);
-            y = DrawNumberField(sb, ui, x, y, "Col H", ref empty, _ => { }, enabled: false);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colX", "Col X"), ref empty, _ => { }, enabled: false);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colY", "Col Y"), ref empty, _ => { }, enabled: false);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colW", "Col W"), ref empty, _ => { }, enabled: false);
+            y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colH", "Col H"), ref empty, _ => { }, enabled: false);
 
             y += 8;
-            Widgets.Label(sb, ui, new Vector2(x, y), "Interaction:", new Color(150, 150, 150));
+            Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.field.interactionColon", "Interaction:"), new Color(150, 150, 150));
             y += 26;
-            Widgets.Label(sb, ui, new Vector2(x, y), "Texture:", new Color(150, 150, 150));
+            Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.field.textureColon", "Texture:"), new Color(150, 150, 150));
             y += 26;
         }
 
@@ -1376,7 +1240,7 @@ public sealed class EditorApp : IDisposable
         y += 12;
 
         // Preview (selected tile/object from the left panel)
-        Widgets.Label(sb, ui, new Vector2(x, y), "Preview");
+        Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.right.preview", "Preview"));
         y += 22;
 
         var previewRect = new Rectangle((int)x, (int)y, rect.Width - pad * 2, 120);
@@ -1399,7 +1263,9 @@ public sealed class EditorApp : IDisposable
         }
         else
         {
-            var label = _blankObjectBrushActive ? "(blank)" : "(none)";
+            var label = _blankObjectBrushActive
+                ? _loc.T("editor.value.blankParen", "(blank)")
+                : _loc.T("editor.value.noneParen", "(none)");
             Widgets.Label(sb, ui, new Vector2(previewRect.X + 8, previewRect.Y + 8), label, new Color(150, 150, 150));
         }
 
@@ -1410,15 +1276,25 @@ public sealed class EditorApp : IDisposable
         y += 12;
 
         // Settings (under inspector)
-        Widgets.Label(sb, ui, new Vector2(x, y), "Settings");
+        Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.right.settings", "Settings"));
         y += 30;
 
-        _showColliders = Widgets.Checkbox(sb, ui, new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24), "Colliders (F1)", _showColliders);
+        _showColliders = Widgets.Checkbox(
+            sb,
+            ui,
+            new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24),
+            _loc.T("editor.settings.colliders", "Colliders (F1)"),
+            _showColliders);
         y += 26;
-        _showGrid = Widgets.Checkbox(sb, ui, new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24), "Grid (F2)", _showGrid);
+        _showGrid = Widgets.Checkbox(
+            sb,
+            ui,
+            new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24),
+            _loc.T("editor.settings.grid", "Grid (F2)"),
+            _showGrid);
         y += 34;
 
-        Widgets.Label(sb, ui, new Vector2(x, y), "Content Root");
+        Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.settings.contentRoot", "Content Root"));
         y += 22;
 
         var pathRect = new Rectangle((int)x, (int)y, rect.Width - pad * 2, 58);
@@ -1427,7 +1303,7 @@ public sealed class EditorApp : IDisposable
         y += 66;
 
         var chooseRect = new Rectangle((int)x, (int)y, 110, 26);
-        if (Widgets.Button(sb, ui, chooseRect, "Choose"))
+        if (Widgets.Button(sb, ui, chooseRect, _loc.T("editor.button.choose", "Choose")))
             _chooseContentRootRequested = true;
     }
 
@@ -1508,7 +1384,7 @@ public sealed class EditorApp : IDisposable
         if (!PlayerConfigStore.TryLoad(_playerConfigPath, out var cfg, out var error))
         {
             _playerConfig = new PlayerConfigFile();
-            _playerConfigLoadError = error ?? "Failed to load player.json";
+            _playerConfigLoadError = error ?? _loc.T("editor.playerEditor.loadFailedFallback", "Failed to load player.json");
         }
         else
         {
@@ -1583,7 +1459,7 @@ public sealed class EditorApp : IDisposable
         var x = window.X + pad;
         var y = window.Y + pad;
 
-        Widgets.Label(sb, ui, new Vector2(x, y), "Player Editor");
+        Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.playerEditor.title", "Player Editor"));
 
         var closeRect = new Rectangle(window.Right - pad - 34, window.Y + pad - 2, 34, 26);
         if (Widgets.Button(sb, ui, closeRect, "X", enabled: true))
@@ -1606,14 +1482,15 @@ public sealed class EditorApp : IDisposable
             var textSize = ui.Measure(_playerEditorSaveInlineMessage);
             var msgX = saveRect.X - 10 - textSize.X;
             var msgY = saveRect.Y + (saveRect.Height - textSize.Y) / 2f;
-            var msgColor = _playerEditorSaveInlineMessage.Contains("OK", StringComparison.OrdinalIgnoreCase)
-                ? new Color(180, 255, 190)
-                : new Color(255, 200, 200);
+            var msgColor = _playerEditorSaveInlineSuccess ? new Color(180, 255, 190) : new Color(255, 200, 200);
             Widgets.Label(sb, ui, new Vector2(msgX, msgY), _playerEditorSaveInlineMessage, msgColor);
         }
 
         var saveEnabled = now >= _playerEditorSaveInlineUntilUtc;
-        if (Widgets.Button(sb, ui, saveRect, _playerEditorDirty ? "Save*" : "Save", enabled: saveEnabled))
+        var saveLabel = _playerEditorDirty
+            ? _loc.T("editor.playerEditor.saveDirty", "Save*")
+            : _loc.T("editor.playerEditor.save", "Save");
+        if (Widgets.Button(sb, ui, saveRect, saveLabel, enabled: saveEnabled))
         {
             SavePlayerConfigFromEditor();
         }
@@ -1621,13 +1498,20 @@ public sealed class EditorApp : IDisposable
         y += 34;
 
         // Config path label
-        var pathLabel = _playerConfigPath is null ? "Path: (unknown)" : $"Path: {MakeContentRelative(_playerConfigPath)}";
+        var pathLabel = _playerConfigPath is null
+            ? _loc.T("editor.playerEditor.pathUnknown", "Path: (unknown)")
+            : _loc.F("editor.playerEditor.path", "Path: {0}", MakeContentRelative(_playerConfigPath));
         Widgets.Label(sb, ui, new Vector2(x, y), pathLabel, new Color(170, 170, 170));
         y += 22;
 
         if (!string.IsNullOrWhiteSpace(_playerConfigLoadError))
         {
-            Widgets.Label(sb, ui, new Vector2(x, y), $"Load warning: {_playerConfigLoadError}", new Color(255, 210, 210));
+            Widgets.Label(
+                sb,
+                ui,
+                new Vector2(x, y),
+                _loc.F("editor.playerEditor.loadWarning", "Load warning: {0}", _playerConfigLoadError),
+                new Color(255, 210, 210));
             y += 22;
         }
 
@@ -1654,15 +1538,16 @@ public sealed class EditorApp : IDisposable
     private void SavePlayerConfigFromEditor()
     {
         // Show a small inline status next to the Save button for 2 seconds.
-        void SetInlineStatus(string message)
+        void SetInlineStatus(string message, bool success)
         {
             _playerEditorSaveInlineMessage = message;
+            _playerEditorSaveInlineSuccess = success;
             _playerEditorSaveInlineUntilUtc = DateTime.UtcNow.AddSeconds(2);
         }
 
         if (_playerConfigPath is null)
         {
-            SetInlineStatus("Save Failed");
+            SetInlineStatus(_loc.T("editor.playerEditor.saveFailed", "Save Failed"), success: false);
             return;
         }
 
@@ -1673,12 +1558,12 @@ public sealed class EditorApp : IDisposable
 
         if (!PlayerConfigStore.TrySave(_playerConfigPath, _playerConfig, out var error))
         {
-            SetInlineStatus("Save Failed");
+            SetInlineStatus(_loc.T("editor.playerEditor.saveFailed", "Save Failed"), success: false);
             return;
         }
 
         _playerEditorDirty = false;
-        SetInlineStatus("Save OK");
+        SetInlineStatus(_loc.T("editor.playerEditor.saveOk", "Save OK"), success: true);
     }
 
     private void ApplyPlayerEditorBuffersToConfig()
@@ -1730,7 +1615,7 @@ public sealed class EditorApp : IDisposable
         var x = rect.X + pad;
         var y = rect.Y + pad;
 
-        Widgets.Label(sb, ui, new Vector2(x, y), "Preview");
+        Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.playerEditor.preview", "Preview"));
         y += 22;
 
         var ddRect = new Rectangle(x, y, rect.Width - pad * 2, 26);
@@ -1742,12 +1627,12 @@ public sealed class EditorApp : IDisposable
         ui.Primitives.DrawRect(sb, frameRect, new Color(90, 90, 98));
 
         // Dropdown drawn after the frame so its opened list isn't covered.
-        Widgets.Dropdown(sb, ui, ddRect, _playerAnimItems, ref _playerAnimIndex, ref _playerAnimDropdownOpen, ref _playerAnimDropdownScroll, maxVisible: 8);
+        Widgets.Dropdown(sb, ui, ddRect, _playerAnimLabelsUi, ref _playerAnimIndex, ref _playerAnimDropdownOpen, ref _playerAnimDropdownScroll, maxVisible: 8);
 
         var cfg = _playerConfig;
         if (cfg?.Tuning is null)
         {
-            Widgets.Label(sb, ui, new Vector2(frameRect.X + 8, frameRect.Y + 8), "(no config)", new Color(150, 150, 150));
+            Widgets.Label(sb, ui, new Vector2(frameRect.X + 8, frameRect.Y + 8), _loc.T("editor.playerEditor.noConfig", "(no config)"), new Color(150, 150, 150));
             return;
         }
 
@@ -1755,7 +1640,12 @@ public sealed class EditorApp : IDisposable
         var stripPath = TryGetPlayerAnimStripPath(anim);
         if (string.IsNullOrWhiteSpace(stripPath) || !File.Exists(stripPath))
         {
-            Widgets.Label(sb, ui, new Vector2(frameRect.X + 8, frameRect.Y + 8), "(missing animation strip)", new Color(150, 150, 150));
+            Widgets.Label(
+                sb,
+                ui,
+                new Vector2(frameRect.X + 8, frameRect.Y + 8),
+                _loc.T("editor.playerEditor.missingAnimStrip", "(missing animation strip)"),
+                new Color(150, 150, 150));
             return;
         }
 
@@ -2071,31 +1961,62 @@ public sealed class EditorApp : IDisposable
         var cfg = _playerConfig;
         if (cfg is null)
         {
-            Widgets.Label(sb, ui, new Vector2(x, rect.Y + pad), "(no config loaded)", new Color(150, 150, 150));
+            Widgets.Label(
+                sb,
+                ui,
+                new Vector2(x, rect.Y + pad),
+                _loc.T("editor.playerEditor.noConfigLoaded", "(no config loaded)"),
+                new Color(150, 150, 150));
             return Rectangle.Empty;
         }
 
         // Basic
-        Widgets.Label(sb, ui, new Vector2(x, y), "Progress", labelColor);
+        Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.playerEditor.section.progress", "Progress"), labelColor);
         y += 26;
 
-        y = DrawIntField(sb, ui, x, y, "LifePoints", ref _lifePointsBuf, v => { cfg.LifePoints = Math.Clamp(v, 0, 999); _playerEditorDirty = true; });
-        y = DrawIntField(sb, ui, x, y, "Lives", ref _livesBuf, v => { cfg.Lives = Math.Clamp(v, 0, 999); _playerEditorDirty = true; });
+        y = DrawIntField(
+            sb,
+            ui,
+            x,
+            y,
+            _loc.T("editor.playerEditor.field.lifePoints", "LifePoints"),
+            ref _lifePointsBuf,
+            v =>
+            {
+                cfg.LifePoints = Math.Clamp(v, 0, 999);
+                _playerEditorDirty = true;
+            });
+        y = DrawIntField(
+            sb,
+            ui,
+            x,
+            y,
+            _loc.T("editor.playerEditor.field.lives", "Lives"),
+            ref _livesBuf,
+            v =>
+            {
+                cfg.Lives = Math.Clamp(v, 0, 999);
+                _playerEditorDirty = true;
+            });
         y += 10;
 
         ui.Primitives.FillRect(sb, new Rectangle(rect.X + pad, (int)y, rect.Width - pad * 2, 1), new Color(60, 60, 66));
         y += 14;
 
         // Guns
-        Widgets.Label(sb, ui, new Vector2(x, y), "Guns", labelColor);
+        Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.playerEditor.section.guns", "Guns"), labelColor);
         y += 22;
 
         if (cfg.Guns == null)
             cfg.Guns = new List<PlayerGunConfig>();
 
         var gunNames = cfg.Guns.Count == 0
-            ? new List<string> { "(none)" }
-            : cfg.Guns.Select((g, i) => string.IsNullOrWhiteSpace(g.Name) ? $"Gun {i + 1}" : g.Name).ToList();
+            ? new List<string> { _loc.T("editor.value.noneParen", "(none)") }
+            : cfg.Guns
+                .Select((g, i) => string.IsNullOrWhiteSpace(g.Name)
+                    ? _loc.F("editor.playerEditor.gun.defaultName", "Gun {0}", i + 1)
+                    : g.Name)
+                .ToList();
 
         var gunDdRect = new Rectangle((int)x, (int)y, rect.Width - pad * 2, 26);
         var wasGunDropdownOpen = _playerGunDropdownOpen;
@@ -2118,12 +2039,12 @@ public sealed class EditorApp : IDisposable
         {
             var g = cfg.Guns[Math.Clamp(_playerGunIndex, 0, cfg.Guns.Count - 1)];
 
-            y = DrawTextField(sb, ui, x, y, "Name", ref _gunNameBuf, s => { g.Name = s; _playerEditorDirty = true; });
-            y = DrawFloatField(sb, ui, x, y, "FireRate", ref _gunFireRateBuf, f => { g.FireRate = f; _playerEditorDirty = true; });
+            y = DrawTextField(sb, ui, x, y, _loc.T("editor.field.name", "Name"), ref _gunNameBuf, s => { g.Name = s; _playerEditorDirty = true; });
+            y = DrawFloatField(sb, ui, x, y, _loc.T("editor.field.fireRate", "FireRate"), ref _gunFireRateBuf, f => { g.FireRate = f; _playerEditorDirty = true; });
 
             // Enabled checkbox
             var enabledRect = new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24);
-            var newEnabled = Widgets.Checkbox(sb, ui, enabledRect, "Enabled", _gunEnabledBuf, enabled: true);
+            var newEnabled = Widgets.Checkbox(sb, ui, enabledRect, _loc.T("editor.field.enabled", "Enabled"), _gunEnabledBuf, enabled: true);
             if (newEnabled != _gunEnabledBuf)
             {
                 _gunEnabledBuf = newEnabled;
@@ -2133,7 +2054,7 @@ public sealed class EditorApp : IDisposable
             y += 30;
 
             // Path + pick button
-            Widgets.Label(sb, ui, new Vector2(x, y + 6), "Sprite");
+            Widgets.Label(sb, ui, new Vector2(x, y + 6), _loc.T("editor.field.sprite", "Sprite"));
             var pathRect = new Rectangle((int)(x + 70), (int)y, rect.Width - pad * 2 - 70 - 74, 26);
             Widgets.TextBox(sb, ui, pathRect, ref _gunPathBuf, out var committed, enabled: true);
             if (committed)
@@ -2143,9 +2064,11 @@ public sealed class EditorApp : IDisposable
             }
 
             var pickRect = new Rectangle(pathRect.Right + 6, pathRect.Y, 68, 26);
-            if (Widgets.Button(sb, ui, pickRect, "Pick", enabled: true))
+            if (Widgets.Button(sb, ui, pickRect, _loc.T("editor.button.pick", "Pick"), enabled: true))
             {
-                if (FilePicker.TryPickPng(_paths.ContentRoot, out var picked) && !string.IsNullOrWhiteSpace(picked))
+                var pickTitle = _loc.T("editor.dialog.pickPng.title", "Choose a PNG file");
+                var pickFilter = _loc.T("editor.dialog.pickPng.filter", "PNG files (*.png)|*.png");
+                if (FilePicker.TryPickPng(_paths.ContentRoot, pickTitle, pickFilter, out var picked) && !string.IsNullOrWhiteSpace(picked))
                 {
                     try
                     {
@@ -2155,7 +2078,7 @@ public sealed class EditorApp : IDisposable
                         var fileName = Path.GetFileName(picked);
                         if (string.IsNullOrWhiteSpace(fileName))
                         {
-                            ShowToast("Invalid file name", new Color(255, 220, 200));
+                            ShowToast(_loc.T("editor.toast.invalidFileName", "Invalid file name"), new Color(255, 220, 200));
                         }
                         else
                         {
@@ -2176,7 +2099,7 @@ public sealed class EditorApp : IDisposable
                     }
                     catch (Exception ex)
                     {
-                        ShowToast($"Copy failed: {ex.Message}", new Color(255, 220, 200));
+                        ShowToast(_loc.F("editor.toast.copyFailed", "Copy failed: {0}", ex.Message), new Color(255, 220, 200));
                     }
                 }
             }
@@ -2185,7 +2108,12 @@ public sealed class EditorApp : IDisposable
         }
         else
         {
-            Widgets.Label(sb, ui, new Vector2(x, y), "(No guns in config)", new Color(150, 150, 150));
+            Widgets.Label(
+                sb,
+                ui,
+                new Vector2(x, y),
+                _loc.T("editor.playerEditor.noGunsInConfig", "(No guns in config)"),
+                new Color(150, 150, 150));
             y += 24;
         }
 
@@ -2194,21 +2122,21 @@ public sealed class EditorApp : IDisposable
         y += 14;
 
         // Sounds
-        Widgets.Label(sb, ui, new Vector2(x, y), "Sounds", labelColor);
+        Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.section.sounds", "Sounds"), labelColor);
         y += 24;
 
         var sfxRoot = Path.Combine(_paths.ContentRoot, "SounEffects", "Player");
-        y = DrawSfxPreviewButton(sb, ui, rect, x, y, sfxRoot, "Jump.wav", "Preview Jump");
-        y = DrawSfxPreviewButton(sb, ui, rect, x, y, sfxRoot, "Shoot.wav", "Preview Shoot");
-        y = DrawSfxPreviewButton(sb, ui, rect, x, y, sfxRoot, "Hit.wav", "Preview Hit");
-        y = DrawSfxPreviewButton(sb, ui, rect, x, y, sfxRoot, "Dead.wav", "Preview Dead");
+        y = DrawSfxPreviewButton(sb, ui, rect, x, y, sfxRoot, "Jump.wav", _loc.T("editor.sfx.previewJump", "Preview Jump"));
+        y = DrawSfxPreviewButton(sb, ui, rect, x, y, sfxRoot, "Shoot.wav", _loc.T("editor.sfx.previewShoot", "Preview Shoot"));
+        y = DrawSfxPreviewButton(sb, ui, rect, x, y, sfxRoot, "Hit.wav", _loc.T("editor.sfx.previewHit", "Preview Hit"));
+        y = DrawSfxPreviewButton(sb, ui, rect, x, y, sfxRoot, "Dead.wav", _loc.T("editor.sfx.previewDead", "Preview Dead"));
 
         y += 6;
         ui.Primitives.FillRect(sb, new Rectangle(rect.X + pad, (int)y, rect.Width - pad * 2, 1), new Color(60, 60, 66));
         y += 14;
 
         // Tuning
-        Widgets.Label(sb, ui, new Vector2(x, y), "Tuning", labelColor);
+        Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.playerEditor.section.tuning", "Tuning"), labelColor);
         y += 26;
 
         var tuningRect = new Rectangle(rect.X + pad, (int)y, rect.Width - pad * 2, rect.Bottom - (int)y - pad);
@@ -2243,14 +2171,14 @@ public sealed class EditorApp : IDisposable
         {
             if (_soundPlayer == null)
             {
-                ShowToast("Audio unavailable", new Color(255, 220, 200));
+                ShowToast(_loc.T("editor.toast.audioUnavailable", "Audio unavailable"), new Color(255, 220, 200));
             }
             else
             {
                 var path = Path.Combine(sfxRoot, fileName);
                 if (!_soundPlayer.TryPlay(path, volume: 1f, out var error))
                 {
-                    ShowToast($"Play failed: {error}", new Color(255, 220, 200));
+                    ShowToast(_loc.F("editor.toast.playFailed", "Play failed: {0}", error), new Color(255, 220, 200));
                 }
             }
         }
@@ -2463,7 +2391,11 @@ public sealed class EditorApp : IDisposable
 
         if (_level is null || _textures is null)
         {
-            Widgets.Label(sb, ui, new Vector2(rect.X + 12, rect.Y + 12), "Select a level and click Edit Level.");
+            Widgets.Label(
+                sb,
+                ui,
+                new Vector2(rect.X + 12, rect.Y + 12),
+                _loc.T("editor.canvas.emptyHint", "Select a level and click Edit Level."));
             return;
         }
 
@@ -2516,7 +2448,12 @@ public sealed class EditorApp : IDisposable
         var statusY = rect.Bottom - 24;
         if (TryGetHorizontalScrollbarRects(rect, out var barRect, out _))
             statusY = barRect.Y - 24 - 6;
-        Widgets.Label(sb, ui, new Vector2(rect.X + 8, statusY), $"Tile: {tile.X},{tile.Y}  Cam: {_camera.Position.X:0},{_camera.Position.Y:0}", new Color(170, 170, 170));
+        Widgets.Label(
+            sb,
+            ui,
+            new Vector2(rect.X + 8, statusY),
+            _loc.F("editor.canvas.status", "Tile: {0},{1}  Cam: {2:0},{3:0}", tile.X, tile.Y, _camera.Position.X, _camera.Position.Y),
+            new Color(170, 170, 170));
 
         DrawHorizontalScrollbar(sb, ui, rect);
         DrawVerticalScrollbar(sb, ui, rect);
@@ -3561,7 +3498,7 @@ public sealed class EditorApp : IDisposable
         var pos = ClampPlayerToBounds(Snap(mouseWorld));
         if (!CanPlacePlayerAt(pos))
         {
-            ShowToast("Player cannot be placed on a tile", new Color(255, 200, 200));
+            ShowToast(_loc.T("editor.toast.playerCannotPlaceOnTile", "Player cannot be placed on a tile"), new Color(255, 200, 200));
             return;
         }
 
@@ -3864,7 +3801,7 @@ public sealed class EditorApp : IDisposable
 
         if (_level.Player is null)
         {
-            ShowToast("Level must have a player", new Color(255, 200, 200));
+            ShowToast(_loc.T("editor.toast.levelMustHavePlayer", "Level must have a player"), new Color(255, 200, 200));
             return;
         }
 
@@ -3872,11 +3809,11 @@ public sealed class EditorApp : IDisposable
         {
             var path = _paths.GetLevelJsonPath(_loadedLevelKey);
             _serializer.SaveToFile(_level, path);
-            ShowToast($"Saved {_loadedLevelKey} successfully", new Color(210, 255, 210));
+            ShowToast(_loc.F("editor.toast.levelSavedSuccessfully", "Saved {0} successfully", _loadedLevelKey), new Color(210, 255, 210));
         }
         catch (Exception ex)
         {
-            ShowToast($"Save failed: {ex.Message}", new Color(255, 200, 200));
+            ShowToast(_loc.F("editor.toast.saveFailed", "Save failed: {0}", ex.Message), new Color(255, 200, 200));
         }
     }
 
@@ -3934,7 +3871,7 @@ public sealed class EditorApp : IDisposable
         {
             _level = null;
             _loadedLevelKey = null;
-            ShowToast($"Failed to load level: {ex.Message}", new Color(255, 200, 200));
+            ShowToast(_loc.F("editor.toast.loadLevelFailed", "Failed to load level: {0}", ex.Message), new Color(255, 200, 200));
             return;
         }
 
@@ -4109,12 +4046,16 @@ public sealed class EditorApp : IDisposable
         _levelDiscovery = new LevelDiscoveryService(_paths);
         _assetDiscovery = new AssetDiscoveryService(_paths);
         _levelCreation = new LevelCreationService(_paths, _serializer);
+
+        _loc.LoadFromContentRoot(_paths.ContentRoot);
+        _locRevision = -1;
     }
 
     private void ChooseContentRootWithDialog()
     {
         var initial = Directory.Exists(_paths.ContentRoot) ? _paths.ContentRoot : AppContext.BaseDirectory;
-        if (!FolderPicker.TryPickContentRoot(initial, out var selected) || string.IsNullOrWhiteSpace(selected))
+        var description = _loc.T("editor.dialog.chooseContentRoot.description", "Choose the game's Content folder");
+        if (!FolderPicker.TryPickContentRoot(initial, description, out var selected) || string.IsNullOrWhiteSpace(selected))
             return;
 
         _contentRootBuffer = selected;
@@ -4123,14 +4064,18 @@ public sealed class EditorApp : IDisposable
         var newPaths = new EditorPaths(newSetting);
         if (!Directory.Exists(newPaths.ContentRoot))
         {
-            ShowToast("Content root folder does not exist", new Color(255, 200, 200));
+            ShowToast(_loc.T("editor.toast.contentRootMissing", "Content root folder does not exist"), new Color(255, 200, 200));
             return;
         }
 
         // Basic sanity check: it should look like the game's Content folder.
         if (!Directory.Exists(Path.Combine(newPaths.ContentRoot, "Levels")) || !Directory.Exists(Path.Combine(newPaths.ContentRoot, "Backgrounds")))
         {
-            ShowToast("Selected folder doesn't look like Content (missing Levels/Backgrounds)", new Color(255, 220, 180));
+            ShowToast(
+                _loc.T(
+                    "editor.toast.contentRootNotContent",
+                    "Selected folder doesn't look like Content (missing Levels/Backgrounds)"),
+                new Color(255, 220, 180));
             // Still allow setting it anyway, to keep behavior flexible.
         }
 
@@ -4180,7 +4125,7 @@ public sealed class EditorApp : IDisposable
             }
         }
 
-        ShowToast("Content root updated", new Color(210, 255, 210));
+        ShowToast(_loc.T("editor.toast.contentRootUpdated", "Content root updated"), new Color(210, 255, 210));
     }
 
     private string ResolveTextureAbsolutePath(string levelKey, string texturePath)
@@ -4434,7 +4379,7 @@ public sealed class EditorApp : IDisposable
 
         if (!CanPlacePlayerAt(clamped))
         {
-            ShowToast("Player cannot be placed on a tile", new Color(255, 200, 200));
+            ShowToast(_loc.T("editor.toast.playerCannotPlaceOnTile", "Player cannot be placed on a tile"), new Color(255, 200, 200));
             return;
         }
 

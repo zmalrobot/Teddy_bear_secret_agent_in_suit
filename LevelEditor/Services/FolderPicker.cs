@@ -4,11 +4,11 @@ namespace KillTheBrainrot.LevelEditor.Services;
 
 public static class FolderPicker
 {
-    public static bool TryPickContentRoot(string? initialDirectory, out string? selectedPath)
+    public static bool TryPickContentRoot(string? initialDirectory, string description, out string? selectedPath)
     {
         using var dialog = new FolderBrowserDialog
         {
-            Description = "Choose the game's Content folder",
+            Description = description,
             UseDescriptionForTitle = true,
             ShowNewFolderButton = false
         };
