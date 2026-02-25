@@ -14,6 +14,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Common.Player;
+using Common.Platform.Windows;
 
 namespace KillTheBrainrot.LevelEditor.Editor;
 
@@ -26,8 +27,15 @@ public sealed class EditorApp : IDisposable
 
     private PrimitiveRenderer? _primitives;
     private TextureCache? _textures;
+    private FontSystem? _fontSystem;
     private DynamicSpriteFont? _font;
     private EditorSoundPlayer? _soundPlayer;
+
+    private const int UiBaselineWidth = 1600;
+    private const int UiBaselineHeight = 900;
+    private const int BaseFontSizePx = 18;
+    private float _uiScale = 1f;
+    private int _uiFontPx = BaseFontSizePx;
 
     private readonly EditorLocalizationService _loc = new();
     private int _locRevision = -1;
@@ -353,15 +361,52 @@ public sealed class EditorApp : IDisposable
         if (!File.Exists(fontPath))
             throw new FileNotFoundException("Editor font not found", fontPath);
 
-        var fontSystem = new FontSystem(new FontSystemSettings
+        _fontSystem?.Dispose();
+        _fontSystem = new FontSystem(new FontSystemSettings
         {
             FontResolutionFactor = 2,
             KernelWidth = 2,
             KernelHeight = 2
         });
 
-        fontSystem.AddFont(File.ReadAllBytes(fontPath));
-        _font = fontSystem.GetFont(18);
+        _fontSystem.AddFont(File.ReadAllBytes(fontPath));
+        EnsureFontForScale(_uiScale);
+    }
+
+    private float ComputeUiScale(int viewportW, int viewportH)
+    {
+        var dpiScale = 1f;
+        if (_window is not null && WindowsDpi.TryGetScaleForWindow(_window, out var s))
+        {
+            dpiScale = s;
+        }
+
+        // Fit-down factor when the window is smaller than the baseline.
+        // For larger windows we rely on DPI, not resolution, to avoid over-scaling.
+        var fitScale = MathF.Min(viewportW / (float)UiBaselineWidth, viewportH / (float)UiBaselineHeight);
+        fitScale = MathF.Min(1f, fitScale);
+
+        var scale = dpiScale * fitScale;
+        scale = Math.Clamp(scale, 0.75f, 2.0f);
+        return scale;
+    }
+
+    private void EnsureFontForScale(float uiScale)
+    {
+        if (_fontSystem is null)
+        {
+            return;
+        }
+
+        var fontPx = (int)MathF.Round(BaseFontSizePx * uiScale);
+        fontPx = Math.Clamp(fontPx, 12, 48);
+        if (_font is not null && fontPx == _uiFontPx)
+        {
+            return;
+        }
+
+        _uiFontPx = fontPx;
+        _font = _fontSystem.GetFont(fontPx);
     }
 
     private static bool TryAutoDetectGameContentRoot(out string contentRoot)
@@ -438,27 +483,65 @@ public sealed class EditorApp : IDisposable
 
     public void Draw(GameTime gameTime, SpriteBatch sb)
     {
-        if (_gd is null || _primitives is null || _textures is null || _font is null)
+        if (_gd is null || _primitives is null || _textures is null)
             return;
 
         EnsureLocalizedCaches();
 
-        var ui = new UiContext { Input = _input, Font = _font, Primitives = _primitives, FocusedControl = _focusedControl };
+        var w = _gd.Viewport.Width;
+        var h = _gd.Viewport.Height;
+
+        var newScale = ComputeUiScale(w, h);
+        if (Math.Abs(newScale - _uiScale) > 0.01f)
+        {
+            _uiScale = newScale;
+        }
+
+        EnsureFontForScale(_uiScale);
+        if (_font is null)
+        {
+            return;
+        }
+
+        var ui = new UiContext { Input = _input, Font = _font, Primitives = _primitives, FocusedControl = _focusedControl, Scale = _uiScale };
 
         // When help is open, background UI should not be interactive.
         var uiBackground = _helpOpen
-            ? new UiContext { Input = ModalBlockedInput, Font = _font, Primitives = _primitives, FocusedControl = null }
+            ? new UiContext { Input = ModalBlockedInput, Font = _font, Primitives = _primitives, FocusedControl = null, Scale = _uiScale }
             : ui;
 
         // Dropdown popups are rendered in an overlay pass so they are never overdrawn by later UI (e.g. Preview panels).
         Widgets.BeginFrame();
 
-        var w = _gd.Viewport.Width;
-        var h = _gd.Viewport.Height;
+        int S(int px) => (int)MathF.Round(px * _uiScale);
 
-        var topBar = new Rectangle(0, 0, w, 48);
-        var leftPanel = new Rectangle(0, topBar.Bottom, 300, h - topBar.Height);
-        var rightPanel = new Rectangle(w - 340, topBar.Bottom, 340, h - topBar.Height);
+        var topBarH = S(48);
+        var topBar = new Rectangle(0, 0, w, topBarH);
+
+        var leftMin = S(240);
+        var leftMax = S(360);
+        var rightMin = S(280);
+        var rightMax = S(420);
+
+        var leftW = Math.Clamp((int)MathF.Round(w * 0.19f), leftMin, leftMax);
+        var rightW = Math.Clamp((int)MathF.Round(w * 0.22f), rightMin, rightMax);
+
+        var minCanvasW = S(520);
+        var canvasW = w - leftW - rightW;
+        if (canvasW < minCanvasW)
+        {
+            var deficit = minCanvasW - canvasW;
+
+            var shrinkRight = Math.Min(deficit, rightW - rightMin);
+            rightW -= shrinkRight;
+            deficit -= shrinkRight;
+
+            var shrinkLeft = Math.Min(deficit, leftW - leftMin);
+            leftW -= shrinkLeft;
+        }
+
+        var leftPanel = new Rectangle(0, topBar.Bottom, leftW, h - topBar.Height);
+        var rightPanel = new Rectangle(w - rightW, topBar.Bottom, rightW, h - topBar.Height);
         var canvas = new Rectangle(leftPanel.Right, topBar.Bottom, w - leftPanel.Width - rightPanel.Width, h - topBar.Height);
 
         // Keep camera inside the fixed level grid bounds.
@@ -499,7 +582,7 @@ public sealed class EditorApp : IDisposable
         // To clip sub-regions (like the tuning box), we must set ScissorRectangle BEFORE Begin() and use separate passes.
         if (_playerEditorOpen)
         {
-            var window = ComputePlayerEditorWindow(full);
+            var window = ComputePlayerEditorWindow(full, _uiScale);
             _playerEditorLastWindow = window;
             _playerEditorLastTuningRect = Rectangle.Empty;
 
@@ -535,7 +618,7 @@ public sealed class EditorApp : IDisposable
         // Pass 4b: help overlay
         if (_helpOpen)
         {
-            var window = ComputeHelpWindow(full);
+            var window = ComputeHelpWindow(full, _uiScale);
 
             // Dim full screen.
             _gd.ScissorRectangle = full;
@@ -560,21 +643,37 @@ public sealed class EditorApp : IDisposable
         _focusedControl = ui.FocusedControl;
     }
 
-    private static Rectangle ComputePlayerEditorWindow(Rectangle full)
+    private static Rectangle ComputePlayerEditorWindow(Rectangle full, float uiScale)
     {
-        var w = Math.Min(1080, full.Width - 80);
-        var h = Math.Min(760, full.Height - 80);
-        w = Math.Max(740, w);
-        h = Math.Max(520, h);
+        int S(int px) => (int)MathF.Round(px * uiScale);
+        var margin = S(80);
+
+        var maxW = Math.Max(S(520), full.Width - margin);
+        var maxH = Math.Max(S(360), full.Height - margin);
+
+        var w = Math.Min(S(1080), maxW);
+        var h = Math.Min(S(760), maxH);
+        w = Math.Max(S(740), w);
+        h = Math.Max(S(520), h);
+        w = Math.Min(w, maxW);
+        h = Math.Min(h, maxH);
         return new Rectangle(full.X + (full.Width - w) / 2, full.Y + (full.Height - h) / 2, w, h);
     }
 
-    private static Rectangle ComputeHelpWindow(Rectangle full)
+    private static Rectangle ComputeHelpWindow(Rectangle full, float uiScale)
     {
-        var w = Math.Min(1160, full.Width - 80);
-        var h = Math.Min(820, full.Height - 80);
-        w = Math.Max(820, w);
-        h = Math.Max(560, h);
+        int S(int px) => (int)MathF.Round(px * uiScale);
+        var margin = S(80);
+
+        var maxW = Math.Max(S(640), full.Width - margin);
+        var maxH = Math.Max(S(420), full.Height - margin);
+
+        var w = Math.Min(S(1160), maxW);
+        var h = Math.Min(S(820), maxH);
+        w = Math.Max(S(820), w);
+        h = Math.Max(S(560), h);
+        w = Math.Min(w, maxW);
+        h = Math.Min(h, maxH);
         return new Rectangle(full.X + (full.Width - w) / 2, full.Y + (full.Height - h) / 2, w, h);
     }
 
@@ -603,28 +702,28 @@ public sealed class EditorApp : IDisposable
         ui.Primitives.FillRect(sb, window, new Color(28, 28, 32));
         ui.Primitives.DrawRect(sb, window, new Color(90, 90, 98), 2);
 
-        var pad = 12;
+        var pad = ui.S(12);
         var x = window.X + pad;
         var y = window.Y + pad;
 
         Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.help.title", "Help"));
 
-        var closeRect = new Rectangle(window.Right - pad - 34, window.Y + pad - 2, 34, 26);
+        var closeRect = new Rectangle(window.Right - pad - ui.S(34), window.Y + pad - ui.S(2), ui.S(34), ui.S(26));
         if (Widgets.Button(sb, ui, closeRect, "X", enabled: true))
         {
             _helpOpen = false;
             return;
         }
 
-        y += 36;
+        y += ui.S(36);
 
         // Tabs
-        const int tabHeight = 28;
-        const int tabGap = 6;
+        var tabHeight = ui.S(28);
+        var tabGap = ui.S(6);
         var tabCount = _helpTabLabels.Length;
         var tabAreaW = window.Width - pad * 2;
-        var tabW = tabCount <= 0 ? 100 : Math.Max(88, (tabAreaW - (tabCount - 1) * tabGap) / tabCount);
-        tabW = Math.Min(tabW, 160);
+        var tabW = tabCount <= 0 ? ui.S(100) : Math.Max(ui.S(88), (tabAreaW - (tabCount - 1) * tabGap) / tabCount);
+        tabW = Math.Min(tabW, ui.S(160));
 
         var tabX = x;
         var clickedTab = -1;
@@ -643,7 +742,7 @@ public sealed class EditorApp : IDisposable
             _helpTabIndex = clickedTab;
         }
 
-        y += tabHeight + 10;
+        y += tabHeight + ui.S(10);
 
         // Content
         var contentRect = new Rectangle(window.X + pad, (int)y, window.Width - pad * 2, window.Bottom - (int)y - pad);
@@ -695,29 +794,30 @@ public sealed class EditorApp : IDisposable
         ui.Primitives.FillRect(sb, rect, new Color(28, 28, 32));
         ui.Primitives.DrawRect(sb, rect, new Color(60, 60, 66));
 
-        var x = rect.X + 10;
-        var y = rect.Y + 8;
+        var x = rect.X + ui.S(10);
+        var y = rect.Y + ui.S(8);
 
         DrawTopRightUploadButtons(sb, ui, rect, y);
 
-        Widgets.Label(sb, ui, new Vector2(x, y + 6), _loc.T("editor.top.levelLabel", "Level:"));
-        x += 60;
+        var levelLabel = _loc.T("editor.top.levelLabel", "Level:");
+        Widgets.Label(sb, ui, new Vector2(x, y + ui.S(6)), levelLabel);
+        x += (int)ui.Measure(levelLabel).X + ui.S(12);
 
-        var ddRect = new Rectangle(x, y, 220, 32);
+        var ddRect = new Rectangle(x, y, ui.S(220), ui.S(32));
         Widgets.Dropdown(sb, ui, ddRect, _levelKeys, ref _selectedLevelIndex, ref _levelDropdownOpen, ref _levelDropdownScroll, maxVisible: 12);
-        x += 230;
+        x += ddRect.Width + ui.S(10);
 
-        var editRect = new Rectangle(x, y, 110, 32);
+        var editRect = new Rectangle(x, y, ui.S(110), ui.S(32));
         if (Widgets.Button(sb, ui, editRect, _loc.T("editor.top.editLevel", "Edit Level"), enabled: _levelKeys.Count > 0))
             LoadSelectedLevel();
-        x += 120;
+        x += editRect.Width + ui.S(10);
 
-        var saveRect = new Rectangle(x, y, 90, 32);
+        var saveRect = new Rectangle(x, y, ui.S(90), ui.S(32));
         if (Widgets.Button(sb, ui, saveRect, _loc.T("editor.top.save", "Save"), enabled: _level is not null))
             Save();
-        x += 100;
+        x += saveRect.Width + ui.S(10);
 
-        var newRect = new Rectangle(x, y, 120, 32);
+        var newRect = new Rectangle(x, y, ui.S(120), ui.S(32));
         if (Widgets.Button(sb, ui, newRect, _loc.T("editor.top.newLevel", "New Level")))
             CreateNewLevel();
 
@@ -726,7 +826,7 @@ public sealed class EditorApp : IDisposable
             Widgets.Label(
                 sb,
                 ui,
-                new Vector2(newRect.Right + 20, y + 6),
+                new Vector2(newRect.Right + ui.S(20), y + ui.S(6)),
                 _loc.T("editor.top.noLevelLoaded", "No level loaded"),
                 new Color(200, 180, 180));
         }
@@ -735,7 +835,7 @@ public sealed class EditorApp : IDisposable
             Widgets.Label(
                 sb,
                 ui,
-                new Vector2(newRect.Right + 20, y + 6),
+                new Vector2(newRect.Right + ui.S(20), y + ui.S(6)),
                 _loc.F("editor.top.editing", "Editing: {0}", _loadedLevelKey ?? string.Empty));
         }
     }
@@ -744,19 +844,21 @@ public sealed class EditorApp : IDisposable
     {
         var enabled = _levelKeys.Count > 0;
 
-        const int padRight = 10;
-        const int gap = 8;
-        const int w = 160;
-        const int langW = 48;
-        const int helpW = 32;
+        var padRight = ui.S(10);
+        var gap = ui.S(8);
+        var w = ui.S(160);
+        var langW = ui.S(48);
+        var helpW = ui.S(32);
+        var buttonH = ui.S(TopBarButtonHeight);
         var total = w * 3 + gap * 4 + langW + helpW;
         var startX = topBar.Right - padRight - total;
+        startX = Math.Max(topBar.X + ui.S(10), startX);
 
-        var bgRect = new Rectangle(startX, y, w, TopBarButtonHeight);
-        var tileRect = new Rectangle(bgRect.Right + gap, y, w, TopBarButtonHeight);
-        var objRect = new Rectangle(tileRect.Right + gap, y, w, TopBarButtonHeight);
-        var langRect = new Rectangle(objRect.Right + gap, y, langW, TopBarButtonHeight);
-        var helpRect = new Rectangle(langRect.Right + gap, y, helpW, TopBarButtonHeight);
+        var bgRect = new Rectangle(startX, y, w, buttonH);
+        var tileRect = new Rectangle(bgRect.Right + gap, y, w, buttonH);
+        var objRect = new Rectangle(tileRect.Right + gap, y, w, buttonH);
+        var langRect = new Rectangle(objRect.Right + gap, y, langW, buttonH);
+        var helpRect = new Rectangle(langRect.Right + gap, y, helpW, buttonH);
 
         if (Widgets.Button(sb, ui, bgRect, _loc.T("editor.top.uploadBackground", "Upload Background"), enabled: enabled))
         {
@@ -912,13 +1014,13 @@ public sealed class EditorApp : IDisposable
         }
 
         // Small centered popup below the top bar.
-        var padding = 12;
+        var padding = ui.S(12);
         var textSize = ui.Measure(_toastMessage);
-        var width = (int)Math.Clamp(textSize.X + padding * 2, 240, 640);
-        var height = 36;
+        var width = (int)Math.Clamp(textSize.X + padding * 2, ui.S(240), ui.S(640));
+        var height = ui.S(36);
 
         var x = (topBar.Width - width) / 2;
-        var y = topBar.Bottom + 10;
+        var y = topBar.Bottom + ui.S(10);
         var rect = new Rectangle(x, y, width, height);
 
         // Fade out in the last 30% of lifetime.
@@ -938,13 +1040,13 @@ public sealed class EditorApp : IDisposable
         ui.Primitives.FillRect(sb, rect, new Color(24, 24, 28));
         ui.Primitives.DrawRect(sb, rect, new Color(60, 60, 66));
 
-        var pad = 10;
+        var pad = ui.S(10);
         var y = rect.Y + pad;
 
         Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), _loc.T("editor.left.player", "Player"));
-        y += 24;
+        y += ui.S(24);
 
-        var playerBtn = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, 28);
+        var playerBtn = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, ui.S(28));
         var hasPlayer = _level?.Player is not null;
         var playerLabel = hasPlayer
             ? _loc.T("editor.left.movePlayer", "Move Player")
@@ -959,22 +1061,22 @@ public sealed class EditorApp : IDisposable
         }
 
         // New global player editor button (always clickable).
-        var editPlayerBtn = new Rectangle(rect.X + pad, y + 32, rect.Width - pad * 2, 28);
+        var editPlayerBtn = new Rectangle(rect.X + pad, y + ui.S(32), rect.Width - pad * 2, ui.S(28));
         if (Widgets.Button(sb, ui, editPlayerBtn, _loc.T("editor.left.editPlayer", "Edit Player"), enabled: true))
         {
             OpenPlayerEditor();
         }
 
-        y += 38 + 32;
+        y += ui.S(38 + 32);
 
         Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), _loc.T("editor.left.tiles", "Tiles"));
-        y += 24;
+        y += ui.S(24);
 
         // Allocate list heights based on remaining space (player section already consumed some of the panel).
         // This prevents the tiles/objects/enemies lists from overflowing past the bottom of the left panel.
         var availableForLists = rect.Bottom - y - pad;
-        var reservedBetweenLists = (pad + 24) * 2; // padding + label height for 2 additional sections
-        var listHeight = Math.Max(60, (availableForLists - reservedBetweenLists) / 3);
+        var reservedBetweenLists = (pad + ui.S(24)) * 2; // padding + label height for 2 additional sections
+        var listHeight = Math.Max(ui.S(60), (availableForLists - reservedBetweenLists) / 3);
         var tilesRect = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, listHeight);
         var tileNames = _tileAssets.Select(a => a.RelativeTexturePath).ToList();
         var newIndex = Widgets.ListBox(sb, ui, tilesRect, tileNames, _tileAssetIndex, scroll: ref _tileScroll, itemHeight: 22);
@@ -991,7 +1093,7 @@ public sealed class EditorApp : IDisposable
 
         y = tilesRect.Bottom + pad;
         Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), _loc.T("editor.left.objects", "Objects"));
-        y += 24;
+        y += ui.S(24);
 
         var objectsRect = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, listHeight);
         var objNames = new List<string>(capacity: _objectAssets.Count + 1)
@@ -1024,7 +1126,7 @@ public sealed class EditorApp : IDisposable
 
         y = objectsRect.Bottom + pad;
         Widgets.Label(sb, ui, new Vector2(rect.X + pad, y), _loc.T("editor.left.enemies", "Enemies"));
-        y += 24;
+        y += ui.S(24);
 
         var enemiesRect = new Rectangle(rect.X + pad, y, rect.Width - pad * 2, rect.Bottom - y - pad);
         var enemyPrefix = _loc.T("editor.left.enemyPrefix", "Enemy");
@@ -1047,13 +1149,15 @@ public sealed class EditorApp : IDisposable
         ui.Primitives.FillRect(sb, rect, new Color(24, 24, 28));
         ui.Primitives.DrawRect(sb, rect, new Color(60, 60, 66));
 
-        var pad = 10;
+        var pad = ui.S(10);
         var x = (float)(rect.X + pad);
         var y = (float)(rect.Y + pad);
 
+        var labelW = ui.S(90);
+
         // Inspector
         Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.right.inspector", "Inspector"));
-        y += 28;
+        y += ui.S(28);
 
         var inspectorEnabled = _selectedEntity is not null || _selectedEnemy is not null || _playerSelected;
         if (inspectorEnabled)
@@ -1064,45 +1168,45 @@ public sealed class EditorApp : IDisposable
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.posX", "Pos X"), ref _posX, v => SetPlayerPositionFromInspector(x: v), enabled: true);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.posY", "Pos Y"), ref _posY, v => SetPlayerPositionFromInspector(yBottomLeft: v), enabled: true);
 
-            y += 8;
+            y += ui.S(8);
             var empty = string.Empty;
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colX", "Col X"), ref empty, _ => { }, enabled: false);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colY", "Col Y"), ref empty, _ => { }, enabled: false);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colW", "Col W"), ref empty, _ => { }, enabled: false);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colH", "Col H"), ref empty, _ => { }, enabled: false);
 
-            y += 8;
+            y += ui.S(8);
             var texLabel = _playerIdleResolvedPathCached is null
                 ? _loc.T("editor.field.textureMissing", "Texture: (missing)")
                 : _loc.F("editor.field.texturePath", "Texture: {0}", MakeContentRelative(_playerIdleResolvedPathCached));
             Widgets.Label(sb, ui, new Vector2(x, y), texLabel, new Color(180, 180, 180));
-            y += 26;
+            y += ui.S(26);
         }
         else if (_selectedEntity is not null)
         {
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.posX", "Pos X"), ref _posX, v => SetSelectedPositionFromInspector(x: v), enabled: true);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.posY", "Pos Y"), ref _posY, v => SetSelectedPositionFromInspector(yBottomLeft: v), enabled: true);
 
-            y += 8;
+            y += ui.S(8);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colX", "Col X"), ref _colX, v => SetSelectedColliderFromInspector(x: v), enabled: true);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colY", "Col Y"), ref _colY, v => SetSelectedColliderFromInspector(yBottomLeft: v), enabled: true);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colW", "Col W"), ref _colW, v => SetSelectedColliderFromInspector(w: v), enabled: true);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colH", "Col H"), ref _colH, v => SetSelectedColliderFromInspector(h: v), enabled: true);
 
-            y += 8;
-            Widgets.Label(sb, ui, new Vector2(x, y + 6), _loc.T("editor.field.interaction", "Interaction"));
+            y += ui.S(8);
+            Widgets.Label(sb, ui, new Vector2(x, y + ui.S(6)), _loc.T("editor.field.interaction", "Interaction"));
             var interactionIndex = Array.FindIndex(InteractionOptions, o => string.Equals(o.Id, _selectedEntity!.Interaction, StringComparison.OrdinalIgnoreCase));
             if (interactionIndex < 0) interactionIndex = 0;
-            var interactionRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
+            var interactionRect = new Rectangle((int)(x + labelW), (int)y, rect.Width - pad * 2 - labelW, ui.S(26));
             if (Widgets.Dropdown(sb, ui, interactionRect, _interactionOptionLabels, ref interactionIndex, ref _interactionDropdownOpen, ref _interactionDropdownScroll, maxVisible: 9))
             {
                 ApplyInteractionToEntity(_selectedEntity!, InteractionOptions[interactionIndex].Id);
             }
 
-            y += 34;
+            y += ui.S(34);
             if (string.Equals(_selectedEntity!.Interaction, "WeaponPickup", StringComparison.OrdinalIgnoreCase))
             {
-                Widgets.Label(sb, ui, new Vector2(x, y + 6), _loc.T("editor.field.weapon", "Weapon"));
+                Widgets.Label(sb, ui, new Vector2(x, y + ui.S(6)), _loc.T("editor.field.weapon", "Weapon"));
                 var weaponItems = GetWeaponUnlockDropdownItems();
                 var weaponIndex = 0;
                 if (!string.IsNullOrWhiteSpace(_selectedEntity.WeaponToUnlock))
@@ -1111,61 +1215,61 @@ public sealed class EditorApp : IDisposable
                     weaponIndex = idx >= 0 ? idx : 0;
                 }
 
-                var weaponRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
+                var weaponRect = new Rectangle((int)(x + labelW), (int)y, rect.Width - pad * 2 - labelW, ui.S(26));
                 if (Widgets.Dropdown(sb, ui, weaponRect, weaponItems, ref weaponIndex, ref _weaponDropdownOpen, ref _weaponDropdownScroll, maxVisible: 9))
                 {
                     _selectedEntity.WeaponToUnlock = weaponIndex <= 0 ? string.Empty : weaponItems[weaponIndex];
                 }
 
-                y += 34;
+                y += ui.S(34);
             }
 
             var tex = string.IsNullOrWhiteSpace(_selectedEntity.TexturePath)
                 ? _loc.T("editor.value.blankParen", "(blank)")
                 : _selectedEntity.TexturePath;
             Widgets.Label(sb, ui, new Vector2(x, y), _loc.F("editor.field.texture", "Texture: {0}", tex), new Color(180, 180, 180));
-            y += 26;
+            y += ui.S(26);
         }
         else if (_selectedEnemy is not null)
         {
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.posX", "Pos X"), ref _posX, v => SetSelectedEnemyPositionFromInspector(x: v), enabled: true);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.posY", "Pos Y"), ref _posY, v => SetSelectedEnemyPositionFromInspector(yBottomLeft: v), enabled: true);
 
-            y += 8;
+            y += ui.S(8);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colX", "Col X"), ref _colX, v => SetSelectedEnemyColliderFromInspector(x: v), enabled: true);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colY", "Col Y"), ref _colY, v => SetSelectedEnemyColliderFromInspector(yBottomLeft: v), enabled: true);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colW", "Col W"), ref _colW, v => SetSelectedEnemyColliderFromInspector(w: v), enabled: true);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colH", "Col H"), ref _colH, v => SetSelectedEnemyColliderFromInspector(h: v), enabled: true);
 
-            y += 8;
-            Widgets.Label(sb, ui, new Vector2(x, y + 6), _loc.T("editor.field.name", "Name"));
-            var nameRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
+            y += ui.S(8);
+            Widgets.Label(sb, ui, new Vector2(x, y + ui.S(6)), _loc.T("editor.field.name", "Name"));
+            var nameRect = new Rectangle((int)(x + labelW), (int)y, rect.Width - pad * 2 - labelW, ui.S(26));
             Widgets.TextBox(sb, ui, nameRect, ref _enemyNameBuf, out var committed, enabled: true);
             if (committed)
                 _selectedEnemy.Name = _enemyNameBuf;
 
-            y += 34;
-            Widgets.Label(sb, ui, new Vector2(x, y + 6), _loc.T("editor.field.type", "Type"));
+            y += ui.S(34);
+            Widgets.Label(sb, ui, new Vector2(x, y + ui.S(6)), _loc.T("editor.field.type", "Type"));
             var typeIndex = Array.FindIndex(EnemyTypeValues, s => string.Equals(s, _selectedEnemy.Type, StringComparison.OrdinalIgnoreCase));
             if (typeIndex < 0) typeIndex = 0;
-            var typeRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
+            var typeRect = new Rectangle((int)(x + labelW), (int)y, rect.Width - pad * 2 - labelW, ui.S(26));
             if (Widgets.Dropdown(sb, ui, typeRect, _enemyTypeLabelsUi, ref typeIndex, ref _enemyTypeDropdownOpen, ref _enemyTypeDropdownScroll, maxVisible: 6))
             {
                 _selectedEnemy.Type = EnemyTypeValues[typeIndex];
             }
 
-            y += 34;
-            var bossRect = new Rectangle((int)x, (int)y, rect.Width - pad * 2, 22);
+            y += ui.S(34);
+            var bossRect = new Rectangle((int)x, (int)y, rect.Width - pad * 2, ui.S(22));
             var newBoss = Widgets.Checkbox(sb, ui, bossRect, _loc.T("editor.field.boss", "Boss"), _selectedEnemy.IsBoss, enabled: true);
             if (newBoss != _selectedEnemy.IsBoss)
             {
                 _selectedEnemy.IsBoss = newBoss;
             }
-            y += 30;
+            y += ui.S(30);
 
             // Enemy tuning
-            Widgets.Label(sb, ui, new Vector2(x, y + 6), _loc.T("editor.field.fireRate", "FireRate"));
-            var frRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
+            Widgets.Label(sb, ui, new Vector2(x, y + ui.S(6)), _loc.T("editor.field.fireRate", "FireRate"));
+            var frRect = new Rectangle((int)(x + labelW), (int)y, rect.Width - pad * 2 - labelW, ui.S(26));
             Widgets.TextBox(sb, ui, frRect, ref _enemyFireRateBuf, out var frCommitted, enabled: true);
             if (frCommitted)
             {
@@ -1176,10 +1280,10 @@ public sealed class EditorApp : IDisposable
                     _enemyFireRateBuf = _selectedEnemy.FireRate.ToString(CultureInfo.InvariantCulture);
                 }
             }
-            y += 34;
+            y += ui.S(34);
 
-            Widgets.Label(sb, ui, new Vector2(x, y + 6), _loc.T("editor.field.health", "Health"));
-            var hpRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
+            Widgets.Label(sb, ui, new Vector2(x, y + ui.S(6)), _loc.T("editor.field.health", "Health"));
+            var hpRect = new Rectangle((int)(x + labelW), (int)y, rect.Width - pad * 2 - labelW, ui.S(26));
             Widgets.TextBox(sb, ui, hpRect, ref _enemyHealthBuf, out var hpCommitted, enabled: true);
             if (hpCommitted)
             {
@@ -1190,10 +1294,10 @@ public sealed class EditorApp : IDisposable
                     _enemyHealthBuf = _selectedEnemy.Health.ToString(CultureInfo.InvariantCulture);
                 }
             }
-            y += 34;
+            y += ui.S(34);
 
-            Widgets.Label(sb, ui, new Vector2(x, y + 6), _loc.T("editor.field.lives", "Lives"));
-            var livesRect = new Rectangle((int)(x + 90), (int)y, rect.Width - pad * 2 - 90, 26);
+            Widgets.Label(sb, ui, new Vector2(x, y + ui.S(6)), _loc.T("editor.field.lives", "Lives"));
+            var livesRect = new Rectangle((int)(x + labelW), (int)y, rect.Width - pad * 2 - labelW, ui.S(26));
             Widgets.TextBox(sb, ui, livesRect, ref _enemyLivesBuf, out var livesCommitted, enabled: true);
             if (livesCommitted)
             {
@@ -1204,7 +1308,7 @@ public sealed class EditorApp : IDisposable
                     _enemyLivesBuf = _selectedEnemy.Lives.ToString(CultureInfo.InvariantCulture);
                 }
             }
-            y += 34;
+            y += ui.S(34);
 
             Widgets.Label(
                 sb,
@@ -1212,11 +1316,11 @@ public sealed class EditorApp : IDisposable
                 new Vector2(x, y),
                 _loc.F("editor.field.enemyId", "EnemyId: {0}", _selectedEnemy.EnemyId),
                 new Color(180, 180, 180));
-            y += 26;
+            y += ui.S(26);
 
             // Sounds
             Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.section.sounds", "Sounds"), new Color(220, 220, 220));
-            y += 24;
+            y += ui.S(24);
 
             var enemySfxRoot = Path.Combine(_paths.ContentRoot, "SounEffects", "Enemies", _selectedEnemy.EnemyId.ToString(CultureInfo.InvariantCulture));
             y = DrawSfxPreviewButton(sb, ui, rect, x, y, enemySfxRoot, "Jump.wav", _loc.T("editor.sfx.previewJump", "Preview Jump"));
@@ -1230,35 +1334,35 @@ public sealed class EditorApp : IDisposable
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.posX", "Pos X"), ref empty, _ => { }, enabled: false);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.posY", "Pos Y"), ref empty, _ => { }, enabled: false);
 
-            y += 8;
+            y += ui.S(8);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colX", "Col X"), ref empty, _ => { }, enabled: false);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colY", "Col Y"), ref empty, _ => { }, enabled: false);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colW", "Col W"), ref empty, _ => { }, enabled: false);
             y = DrawNumberField(sb, ui, x, y, _loc.T("editor.field.colH", "Col H"), ref empty, _ => { }, enabled: false);
 
-            y += 8;
+            y += ui.S(8);
             Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.field.interactionColon", "Interaction:"), new Color(150, 150, 150));
-            y += 26;
+            y += ui.S(26);
             Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.field.textureColon", "Texture:"), new Color(150, 150, 150));
-            y += 26;
+            y += ui.S(26);
         }
 
         // Separator line (Inspector -> Preview)
-        ui.Primitives.FillRect(sb, new Rectangle(rect.X + pad, (int)y, rect.Width - pad * 2, 1), new Color(60, 60, 66));
-        y += 12;
+        ui.Primitives.FillRect(sb, new Rectangle(rect.X + pad, (int)y, rect.Width - pad * 2, Math.Max(1, ui.S(1))), new Color(60, 60, 66));
+        y += ui.S(12);
 
         // Preview (selected tile/object from the left panel)
         Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.right.preview", "Preview"));
-        y += 22;
+        y += ui.S(22);
 
-        var previewRect = new Rectangle((int)x, (int)y, rect.Width - pad * 2, 120);
+        var previewRect = new Rectangle((int)x, (int)y, rect.Width - pad * 2, ui.S(120));
         ui.Primitives.FillRect(sb, previewRect, new Color(34, 34, 38));
         ui.Primitives.DrawRect(sb, previewRect, new Color(90, 90, 98));
 
         if (_textures is not null && _activeBrush is not null)
         {
             var tex = _textures.GetOrLoad(_activeBrush.AbsoluteFilePath);
-            var inner = new Rectangle(previewRect.X + 6, previewRect.Y + 6, previewRect.Width - 12, previewRect.Height - 12);
+            var inner = new Rectangle(previewRect.X + ui.S(6), previewRect.Y + ui.S(6), previewRect.Width - ui.S(12), previewRect.Height - ui.S(12));
 
             var scale = MathF.Min(inner.Width / (float)tex.Width, inner.Height / (float)tex.Height);
             scale = MathF.Max(0.01f, scale);
@@ -1277,52 +1381,52 @@ public sealed class EditorApp : IDisposable
             Widgets.Label(sb, ui, new Vector2(previewRect.X + 8, previewRect.Y + 8), label, new Color(150, 150, 150));
         }
 
-        y += previewRect.Height + 12;
+        y += previewRect.Height + ui.S(12);
 
         // Separator line
-        ui.Primitives.FillRect(sb, new Rectangle(rect.X + pad, (int)y, rect.Width - pad * 2, 1), new Color(60, 60, 66));
-        y += 12;
+        ui.Primitives.FillRect(sb, new Rectangle(rect.X + pad, (int)y, rect.Width - pad * 2, Math.Max(1, ui.S(1))), new Color(60, 60, 66));
+        y += ui.S(12);
 
         // Settings (under inspector)
         Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.right.settings", "Settings"));
-        y += 30;
+        y += ui.S(30);
 
         _showColliders = Widgets.Checkbox(
             sb,
             ui,
-            new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24),
+            new Rectangle((int)x, (int)y, rect.Width - pad * 2, ui.S(24)),
             _loc.T("editor.settings.colliders", "Colliders (F1)"),
             _showColliders);
-        y += 26;
+        y += ui.S(26);
         _showGrid = Widgets.Checkbox(
             sb,
             ui,
-            new Rectangle((int)x, (int)y, rect.Width - pad * 2, 24),
+            new Rectangle((int)x, (int)y, rect.Width - pad * 2, ui.S(24)),
             _loc.T("editor.settings.grid", "Grid (F2)"),
             _showGrid);
-        y += 34;
+        y += ui.S(34);
 
         Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.settings.contentRoot", "Content Root"));
-        y += 22;
+        y += ui.S(22);
 
-        var pathRect = new Rectangle((int)x, (int)y, rect.Width - pad * 2, 58);
+        var pathRect = new Rectangle((int)x, (int)y, rect.Width - pad * 2, ui.S(58));
         if (Widgets.MultiLineTextBox(sb, ui, pathRect, _paths.ContentRoot))
             _chooseContentRootRequested = true;
-        y += 66;
+        y += ui.S(66);
 
-        var chooseRect = new Rectangle((int)x, (int)y, 110, 26);
+        var chooseRect = new Rectangle((int)x, (int)y, ui.S(110), ui.S(26));
         if (Widgets.Button(sb, ui, chooseRect, _loc.T("editor.button.choose", "Choose")))
             _chooseContentRootRequested = true;
     }
 
     private float DrawNumberField(SpriteBatch sb, UiContext ui, float x, float y, string label, ref string buffer, Action<float> onCommit, bool enabled = true)
     {
-        Widgets.Label(sb, ui, new Vector2(x, y + 6), label);
-        var rect = new Rectangle((int)(x + 70), (int)y, 140, 26);
+        Widgets.Label(sb, ui, new Vector2(x, y + ui.S(6)), label);
+        var rect = new Rectangle((int)(x + ui.S(70)), (int)y, ui.S(140), ui.S(26));
         Widgets.TextBox(sb, ui, rect, ref buffer, out var committed, enabled: enabled);
         if (enabled && committed && float.TryParse(buffer, out var v))
             onCommit(v);
-        return y + 32;
+        return y + ui.S(32);
     }
 
     private static void ApplyInteractionToEntity(PlacedEntity entity, string interactionId)
@@ -1463,13 +1567,13 @@ public sealed class EditorApp : IDisposable
         ui.Primitives.FillRect(sb, window, new Color(28, 28, 32));
         ui.Primitives.DrawRect(sb, window, new Color(90, 90, 98), 2);
 
-        var pad = 12;
+        var pad = ui.S(12);
         var x = window.X + pad;
         var y = window.Y + pad;
 
         Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.playerEditor.title", "Player Editor"));
 
-        var closeRect = new Rectangle(window.Right - pad - 34, window.Y + pad - 2, 34, 26);
+        var closeRect = new Rectangle(window.Right - pad - ui.S(34), window.Y + pad - ui.S(2), ui.S(34), ui.S(26));
         if (Widgets.Button(sb, ui, closeRect, "X", enabled: true))
         {
             _playerEditorOpen = false;
@@ -1477,7 +1581,7 @@ public sealed class EditorApp : IDisposable
             return Rectangle.Empty;
         }
 
-        var saveRect = new Rectangle(window.Right - pad - 34 - 92, window.Y + pad - 2, 88, 26);
+        var saveRect = new Rectangle(window.Right - pad - ui.S(34) - ui.S(92), window.Y + pad - ui.S(2), ui.S(88), ui.S(26));
 
         var now = DateTime.UtcNow;
         if (_playerEditorSaveInlineMessage is not null && now >= _playerEditorSaveInlineUntilUtc)
@@ -1488,7 +1592,7 @@ public sealed class EditorApp : IDisposable
         if (_playerEditorSaveInlineMessage is not null)
         {
             var textSize = ui.Measure(_playerEditorSaveInlineMessage);
-            var msgX = saveRect.X - 10 - textSize.X;
+            var msgX = saveRect.X - ui.S(10) - textSize.X;
             var msgY = saveRect.Y + (saveRect.Height - textSize.Y) / 2f;
             var msgColor = _playerEditorSaveInlineSuccess ? new Color(180, 255, 190) : new Color(255, 200, 200);
             Widgets.Label(sb, ui, new Vector2(msgX, msgY), _playerEditorSaveInlineMessage, msgColor);
@@ -1503,14 +1607,14 @@ public sealed class EditorApp : IDisposable
             SavePlayerConfigFromEditor();
         }
 
-        y += 34;
+        y += ui.S(34);
 
         // Config path label
         var pathLabel = _playerConfigPath is null
             ? _loc.T("editor.playerEditor.pathUnknown", "Path: (unknown)")
             : _loc.F("editor.playerEditor.path", "Path: {0}", MakeContentRelative(_playerConfigPath));
         Widgets.Label(sb, ui, new Vector2(x, y), pathLabel, new Color(170, 170, 170));
-        y += 22;
+        y += ui.S(22);
 
         if (!string.IsNullOrWhiteSpace(_playerConfigLoadError))
         {
@@ -1520,12 +1624,12 @@ public sealed class EditorApp : IDisposable
                 new Vector2(x, y),
                 _loc.F("editor.playerEditor.loadWarning", "Load warning: {0}", _playerConfigLoadError),
                 new Color(255, 210, 210));
-            y += 22;
+            y += ui.S(22);
         }
 
         // Two columns: preview (left) + fields (right)
         var inner = new Rectangle(window.X + pad, (int)y, window.Width - pad * 2, window.Bottom - (int)y - pad);
-        var previewW = Math.Min(420, inner.Width / 2);
+        var previewW = Math.Min(ui.S(420), inner.Width / 2);
         var previewRect = new Rectangle(inner.X, inner.Y, previewW, inner.Height);
         var fieldsRect = new Rectangle(previewRect.Right + pad, inner.Y, inner.Width - previewW - pad, inner.Height);
 
@@ -1619,15 +1723,15 @@ public sealed class EditorApp : IDisposable
         ui.Primitives.FillRect(sb, rect, new Color(22, 22, 26));
         ui.Primitives.DrawRect(sb, rect, new Color(60, 60, 66));
 
-        var pad = 10;
+        var pad = ui.S(10);
         var x = rect.X + pad;
         var y = rect.Y + pad;
 
         Widgets.Label(sb, ui, new Vector2(x, y), _loc.T("editor.playerEditor.preview", "Preview"));
-        y += 22;
+        y += ui.S(22);
 
-        var ddRect = new Rectangle(x, y, rect.Width - pad * 2, 26);
-        y += 36;
+        var ddRect = new Rectangle(x, y, rect.Width - pad * 2, ui.S(26));
+        y += ui.S(36);
 
         // Draw the frame area first so the dropdown list can render on top.
         var frameRect = new Rectangle(x, y, rect.Width - pad * 2, rect.Bottom - y - pad);
@@ -1669,8 +1773,8 @@ public sealed class EditorApp : IDisposable
 
         // Draw player scaled similarly to the game, but ensure it fits in the preview.
         var desiredScale = Math.Max(1f, cfg.Tuning.RenderScale);
-        var maxScaleX = (frameRect.Width - 20) / (float)PlayerWidth;
-        var maxScaleY = (frameRect.Height - 20) / (float)PlayerHeight;
+        var maxScaleX = (frameRect.Width - ui.S(20)) / (float)PlayerWidth;
+        var maxScaleY = (frameRect.Height - ui.S(20)) / (float)PlayerHeight;
         var scale = MathF.Min(desiredScale, MathF.Min(maxScaleX, maxScaleY));
         scale = MathF.Max(1f, scale);
 
@@ -4424,6 +4528,9 @@ public sealed class EditorApp : IDisposable
         foreach (var kvp in _playerPreviewStripTextureCache)
             kvp.Value.Dispose();
         _playerPreviewStripTextureCache.Clear();
+
+        _fontSystem?.Dispose();
+        _fontSystem = null;
 
         _textures?.Dispose();
         _primitives?.Dispose();

@@ -54,7 +54,8 @@ public static class Widgets
 
     public static bool Checkbox(SpriteBatch sb, UiContext ui, Rectangle rect, string label, bool value, bool enabled = true)
     {
-        var box = new Rectangle(rect.X, rect.Y + 2, 18, 18);
+        var boxSize = ui.S(18);
+        var box = new Rectangle(rect.X, rect.Y + ui.S(2), boxSize, boxSize);
         var hovered = ui.Input.IsMouseOver(box) || ui.Input.IsMouseOver(rect);
         var interactive = enabled;
 
@@ -67,13 +68,14 @@ public static class Widgets
 
         if (value)
         {
+            var inset = Math.Max(1, ui.S(4));
             ui.Primitives.FillRect(
                 sb,
-                new Rectangle(box.X + 4, box.Y + 4, box.Width - 8, box.Height - 8),
+                new Rectangle(box.X + inset, box.Y + inset, box.Width - inset * 2, box.Height - inset * 2),
                 interactive ? new Color(190, 190, 210) : new Color(120, 120, 135));
         }
 
-        sb.DrawString(ui.Font, label, new Vector2(rect.X + 24, rect.Y), interactive ? new Color(220, 220, 220) : new Color(150, 150, 150));
+        sb.DrawString(ui.Font, label, new Vector2(rect.X + ui.S(24), rect.Y), interactive ? new Color(220, 220, 220) : new Color(150, 150, 150));
 
         if (interactive && ui.Input.LeftPressed && hovered)
             return !value;
@@ -140,7 +142,7 @@ public static class Widgets
         if (enabled && focused && (DateTime.UtcNow.Millisecond / 500) % 2 == 0)
             drawText += "|";
 
-        sb.DrawString(ui.Font, drawText, new Vector2(rect.X + 6, rect.Y + 4), enabled ? new Color(230, 230, 230) : new Color(150, 150, 150));
+        sb.DrawString(ui.Font, drawText, new Vector2(rect.X + ui.S(6), rect.Y + ui.S(4)), enabled ? new Color(230, 230, 230) : new Color(150, 150, 150));
         return focused;
     }
 
@@ -152,8 +154,8 @@ public static class Widgets
         ui.Primitives.FillRect(sb, rect, bg);
         ui.Primitives.DrawRect(sb, rect, new Color(90, 90, 98));
 
-        var paddingX = 6;
-        var paddingY = 4;
+        var paddingX = ui.S(6);
+        var paddingY = ui.S(4);
         var maxWidth = Math.Max(1, rect.Width - paddingX * 2);
 
         var y = rect.Y + paddingY;
@@ -177,11 +179,11 @@ public static class Widgets
         ui.Primitives.FillRect(sb, rect, bg);
         ui.Primitives.DrawRect(sb, rect, new Color(90, 90, 98));
 
-        var paddingX = 8;
-        var paddingY = 6;
+        var paddingX = ui.S(8);
+        var paddingY = ui.S(6);
 
-        const int scrollbarW = 12;
-        const int scrollbarGap = 6;
+        var scrollbarW = ui.S(12);
+        var scrollbarGap = ui.S(6);
 
         var inner = new Rectangle(rect.X + 1, rect.Y + 1, Math.Max(0, rect.Width - 2), Math.Max(0, rect.Height - 2));
         var barRect = new Rectangle(inner.Right - scrollbarW - 1, inner.Y + 1, scrollbarW, Math.Max(0, inner.Height - 2));
@@ -224,7 +226,7 @@ public static class Widgets
         ui.Primitives.FillRect(sb, barRect, barBg);
         ui.Primitives.DrawRect(sb, barRect, barBorder);
 
-        var thumbMargin = 2;
+        var thumbMargin = ui.S(2);
         var thumbArea = new Rectangle(barRect.X + thumbMargin, barRect.Y + thumbMargin, Math.Max(1, barRect.Width - thumbMargin * 2), Math.Max(1, barRect.Height - thumbMargin * 2));
 
         int thumbH;
@@ -238,7 +240,7 @@ public static class Widgets
         {
             var ratio = totalHeight <= 0 ? 1f : Math.Clamp(textInner.Height / (float)totalHeight, 0.05f, 1f);
             thumbH = (int)MathF.Round(thumbArea.Height * ratio);
-            thumbH = Math.Clamp(thumbH, 18, thumbArea.Height);
+            thumbH = Math.Clamp(thumbH, ui.S(18), thumbArea.Height);
 
             var t = maxScroll <= 0 ? 0f : Math.Clamp(scrollY / (float)maxScroll, 0f, 1f);
             thumbY = thumbArea.Y + (int)MathF.Round((thumbArea.Height - thumbH) * t);
@@ -257,6 +259,8 @@ public static class Widgets
     {
         ui.Primitives.FillRect(sb, rect, new Color(34, 34, 38));
         ui.Primitives.DrawRect(sb, rect, new Color(90, 90, 98));
+
+        itemHeight = Math.Max(1, ui.S(itemHeight));
 
         // We don't have per-widget scissor clipping here (MonoGame scissor state is captured at Begin()),
         // so avoid drawing partially visible rows that would otherwise spill into surrounding UI.
@@ -288,9 +292,9 @@ public static class Widgets
                 else if (hovered)
                     ui.Primitives.FillRect(sb, itemRect, new Color(50, 50, 56));
 
-                var maxTextWidth = Math.Max(1, itemRect.Width - 12);
+                var maxTextWidth = Math.Max(1, itemRect.Width - ui.S(12));
                 var label = Ellipsize(ui, items[i], maxTextWidth);
-                sb.DrawString(ui.Font, label, new Vector2(itemRect.X + 6, itemRect.Y + 3), new Color(230, 230, 230));
+                sb.DrawString(ui.Font, label, new Vector2(itemRect.X + ui.S(6), itemRect.Y + ui.S(3)), new Color(230, 230, 230));
             }
 
             if (ui.Input.LeftPressed && hovered)
@@ -348,7 +352,7 @@ public static class Widgets
         ui.Primitives.DrawRect(sb, rect, new Color(90, 90, 98));
 
         var label = items.Count > 0 && selectedIndex >= 0 && selectedIndex < items.Count ? items[selectedIndex] : "(none)";
-        sb.DrawString(ui.Font, label, new Vector2(rect.X + 6, rect.Y + 4), new Color(230, 230, 230));
+        sb.DrawString(ui.Font, label, new Vector2(rect.X + ui.S(6), rect.Y + ui.S(4)), new Color(230, 230, 230));
 
         // Toggle open.
         if (ui.Input.LeftPressed && hovered)
@@ -359,9 +363,9 @@ public static class Widgets
 
         if (open)
         {
-            var itemHeight = 22;
+            var itemHeight = Math.Max(1, ui.S(22));
             var visible = Math.Min(maxVisible, items.Count);
-            var listRect = new Rectangle(rect.X, rect.Bottom + 2, rect.Width, visible * itemHeight + 2);
+            var listRect = new Rectangle(rect.X, rect.Bottom + ui.S(2), rect.Width, visible * itemHeight + ui.S(2));
 
             if (ui.Input.ScrollWheelDelta != 0 && ui.Input.IsMouseOver(listRect))
                 scroll -= Math.Sign(ui.Input.ScrollWheelDelta) * itemHeight * 2;
@@ -405,8 +409,9 @@ public static class Widgets
                     if (drawVisible <= 0)
                         return;
 
-                    var drawListRect = new Rectangle(rect.X, rect.Bottom + 2, rect.Width, drawVisible * itemHeight + 2);
-                    var drawFirstIndex = Math.Clamp(drawScroll, 0, Math.Max(0, items.Count * itemHeight - (drawVisible * itemHeight))) / itemHeight;
+                    var drawItemHeight = Math.Max(1, popupUi.S(22));
+                    var drawListRect = new Rectangle(rect.X, rect.Bottom + popupUi.S(2), rect.Width, drawVisible * drawItemHeight + popupUi.S(2));
+                    var drawFirstIndex = Math.Clamp(drawScroll, 0, Math.Max(0, items.Count * drawItemHeight - (drawVisible * drawItemHeight))) / drawItemHeight;
 
                     popupUi.Primitives.FillRect(popupSb, drawListRect, new Color(34, 34, 38));
                     popupUi.Primitives.DrawRect(popupSb, drawListRect, new Color(90, 90, 98));
@@ -418,7 +423,7 @@ public static class Widgets
                         if (idx >= items.Count)
                             break;
 
-                        var r = new Rectangle(drawListRect.X + 1, yy, drawListRect.Width - 2, itemHeight);
+                        var r = new Rectangle(drawListRect.X + 1, yy, drawListRect.Width - 2, drawItemHeight);
                         var over = popupUi.Input.IsMouseOver(r);
 
                         if (idx == drawSelectedIndex)
@@ -426,8 +431,8 @@ public static class Widgets
                         else if (over)
                             popupUi.Primitives.FillRect(popupSb, r, new Color(50, 50, 56));
 
-                        popupSb.DrawString(popupUi.Font, items[idx], new Vector2(r.X + 6, r.Y + 3), new Color(230, 230, 230));
-                        yy += itemHeight;
+                        popupSb.DrawString(popupUi.Font, items[idx], new Vector2(r.X + popupUi.S(6), r.Y + popupUi.S(3)), new Color(230, 230, 230));
+                        yy += drawItemHeight;
                     }
                 });
             }

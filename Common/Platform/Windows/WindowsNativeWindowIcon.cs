@@ -99,7 +99,7 @@ public static class WindowsNativeWindowIcon
             return;
         }
 
-        var hwnd = TryGetHwnd(window);
+        var hwnd = TryGetHwndInternal(window);
         if (hwnd == IntPtr.Zero)
         {
             return;
@@ -126,6 +126,16 @@ public static class WindowsNativeWindowIcon
         }
 
         HookProcessExit();
+    }
+
+    public static IntPtr TryGetHwnd(GameWindow window)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return IntPtr.Zero;
+        }
+
+        return TryGetHwndInternal(window);
     }
 
     private static void EnsureIconsExtracted()
@@ -179,7 +189,7 @@ public static class WindowsNativeWindowIcon
         }
     }
 
-    private static IntPtr TryGetHwnd(GameWindow window)
+    private static IntPtr TryGetHwndInternal(GameWindow window)
     {
         // MonoGame exposes platform handles differently per backend.
         // - WindowsDX: Handle is the Win32 HWND.
