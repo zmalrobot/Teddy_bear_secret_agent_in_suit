@@ -171,6 +171,7 @@ public sealed class GameWorld
             HandleEnemyKilled,
             HandleEnemyDamaged,
             HandlePlayerHit,
+            HandleBulletImpact,
             HandlePowerUpCollected);
 
         _particleSystem.Update(gameTime);
@@ -308,6 +309,13 @@ public sealed class GameWorld
     {
         AddEntity(bullet);
         SpawnMuzzleFlash(bullet);
+    }
+
+    private void HandleBulletImpact(Bullet bullet, Vector2 impactPosition)
+    {
+        // Impact particles at the collision point (walls / player / enemy). Keep it small so it reads but doesn't obscure.
+        var color = bullet.IsPlayerOwned ? Color.LightGoldenrodYellow : Color.OrangeRed;
+        _particleSystem.SpawnImpact(impactPosition, color, count: 10);
     }
 
     private void SpawnMuzzleFlash(Bullet bullet)

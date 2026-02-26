@@ -20,6 +20,7 @@ public sealed class CollisionSystem
         Action<Enemy> enemyKilled,
         Action<Enemy, Vector2> enemyDamaged,
         Action<Vector2> playerHit,
+        Action<Bullet, Vector2> bulletImpact,
         Action<PowerUp> powerUpCollected)
     {
         var playerBox = player.BoundingBox;
@@ -33,6 +34,10 @@ public sealed class CollisionSystem
 
             if (staticColliders != null && staticColliders.Count > 0 && IntersectsAny(bullet.BoundingBox, staticColliders))
             {
+                var bb = bullet.BoundingBox;
+                var impactPos = new Vector2(bb.Center.X, bb.Center.Y);
+                bulletImpact?.Invoke(bullet, impactPos);
+
                 StructuredLog.Debug("Physics", nameof(CollisionSystem), nameof(Resolve), "Bullet hit static collider", new
                 {
                     bulletId = bullet.Id.ToString(),
@@ -53,6 +58,10 @@ public sealed class CollisionSystem
 
                     if (bullet.BoundingBox.Intersects(enemy.BoundingBox))
                     {
+                        var bb = bullet.BoundingBox;
+                        var impactPos = new Vector2(bb.Center.X, bb.Center.Y);
+                        bulletImpact?.Invoke(bullet, impactPos);
+
                         var direction = NormalizeSafe(bullet.Velocity);
                         enemy.TakeDamage(bullet.Damage, direction);
                         enemyDamaged(enemy, direction);
@@ -86,6 +95,10 @@ public sealed class CollisionSystem
             {
                 if (bullet.BoundingBox.Intersects(playerBox))
                 {
+                    var bb = bullet.BoundingBox;
+                    var impactPos = new Vector2(bb.Center.X, bb.Center.Y);
+                    bulletImpact?.Invoke(bullet, impactPos);
+
                     var direction = NormalizeSafe(bullet.Velocity);
                     player.TakeDamage(bullet.Damage, direction);
                     bullet.Deactivate();
