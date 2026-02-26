@@ -5,6 +5,7 @@ using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Common.Graphics;
 using Common.Platform.Windows;
@@ -16,6 +17,8 @@ public sealed class LevelEditorGame : Game
 {
     private readonly GraphicsDeviceManager _graphics;
     private SpriteBatch? _spriteBatch;
+
+    private bool _handlingClientResize;
 
     private readonly Editor.EditorApp _app;
 
@@ -61,10 +64,68 @@ public sealed class LevelEditorGame : Game
         }
 
         Window.Title = _localization.T("editor.window.title", "Teddy bear secret agent in suit - Game editor");
+
+        // Keep the backbuffer in sync with the OS window size (including maximize).
+        Window.ClientSizeChanged += (_, _) => TrySyncBackBufferToClientBounds();
+
         TryPositionWindowOnCursorMonitor();
+        TryMaximizeWindow();
         WindowsNativeWindowIcon.TryApplyFromExe(Window);
         _app.Initialize(Window);
     }
+
+    private void TryMaximizeWindow()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        try
+        {
+            var handle = Window.Handle;
+            if (handle == IntPtr.Zero)
+                return;
+
+            SDL_MaximizeWindow(handle);
+        }
+        catch
+        {
+            // Ignore and fall back to default window state.
+        }
+    }
+
+    private void TrySyncBackBufferToClientBounds()
+    {
+        if (_handlingClientResize)
+            return;
+
+        try
+        {
+            _handlingClientResize = true;
+
+            var w = Window.ClientBounds.Width;
+            var h = Window.ClientBounds.Height;
+            if (w <= 0 || h <= 0)
+                return;
+
+            if (_graphics.PreferredBackBufferWidth == w && _graphics.PreferredBackBufferHeight == h)
+                return;
+
+            _graphics.PreferredBackBufferWidth = w;
+            _graphics.PreferredBackBufferHeight = h;
+            _graphics.ApplyChanges();
+        }
+        catch
+        {
+            // Ignore.
+        }
+        finally
+        {
+            _handlingClientResize = false;
+        }
+    }
+
+    [DllImport("SDL2", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SDL_MaximizeWindow(IntPtr window);
 
     private void TryPositionWindowOnCursorMonitor()
     {

@@ -9,7 +9,7 @@
     <AssemblyTitle>Teddy bear secret agent in suit</AssemblyTitle>
     <Product>Teddy bear secret agent in suit</Product>
     <RootNamespace>BlipBlopClone</RootNamespace>
-    <Version>0.0.2.1</Version>
+    <Version>0.0.2.3</Version>
     <DefineConstants>$(DefineConstants);RENDERER_OPENGL</DefineConstants>
   </PropertyGroup>
   <PropertyGroup>
